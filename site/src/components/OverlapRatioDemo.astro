@@ -2,7 +2,8 @@
 // 겹치는 편수를 그대로 쓰면 많이 본 사람이 이긴다는 것을 보는 데모.
 //
 // A, B, C는 OverlapDemo의 목록과 같다. H는 영화를 많이 좋아하는 사람이라 A와 세 편이 겹친다.
-// 슬라이더로 H가 좋아한 영화 수 N을 바꾸고, 칩으로 잣대를 고른다.
+// 슬라이더로 H가 좋아한 영화 수 N을 바꾸고, 칩이나 식 카드로 잣대를 고른다. 식 카드에는 지금의 H를
+// 대입한 값을 적는다.
 //   겹침 수  |A ∩ X|
 //   자카드   |A ∩ X| / |A ∪ X|
 //   코사인   |A ∩ X| / √(|A| · |X|)   (좋아함 = 1, 아님 = 0인 벡터의 코사인)
@@ -45,6 +46,9 @@ const STRINGS: Record<string, Record<string, string>> = {
     w_cosine: '코사인은 두 사람의 목록 길이로 나눕니다. H가 10편 이상 좋아하면 C가 앞섭니다.',
     rec_c: 'C를 따르면 하얼빈·파묘를 추천합니다.',
     rec_h: 'H를 따르면 H가 좋아한 다른 영화 {n}편이 후보가 됩니다.',
+    sets: 'A, X: 두 사람이 좋아한 영화의 집합 · |A|: 그 편수',
+    cos_sub: '좋아함 1, 아님 0인 벡터의 코사인',
+    live: 'H: {f} = {v}',
   },
   en: {
     title: 'Overlap count vs. ratio',
@@ -68,6 +72,9 @@ const STRINGS: Record<string, Record<string, string>> = {
     w_cosine: 'Cosine divides by the lengths of both lists. Once H likes 10 or more, C leads.',
     rec_c: 'Following C recommends Harbin and Exhuma.',
     rec_h: 'Following H makes H’s {n} other movies the candidates.',
+    sets: 'A, X: the sets of movies each person likes · |A|: how many',
+    cos_sub: 'cosine of 1/0 “likes” vectors',
+    live: 'H: {f} = {v}',
   },
   zh: {
     title: '重合数与比例',
@@ -91,6 +98,9 @@ const STRINGS: Record<string, Record<string, string>> = {
     w_cosine: '余弦除以两人列表长度。H 喜欢 10 部以上时 C 领先。',
     rec_c: '跟着 C 走，会推荐《哈尔滨》《破墓》。',
     rec_h: '跟着 H 走，H 喜欢的其他 {n} 部电影成为候选。',
+    sets: 'A、X：两人喜欢的电影集合 · |A|：电影部数',
+    cos_sub: '喜欢为 1、否则为 0 的向量的余弦',
+    live: 'H：{f} = {v}',
   },
 };
 const lang = Astro.currentLocale ?? defaultLang;
@@ -113,11 +123,41 @@ const data = {
     <button type="button" class="dx-tab" data-dx-tab="m" data-dx-val="jaccard">{t.jaccard}</button>
     <button type="button" class="dx-tab" data-dx-tab="m" data-dx-val="cosine">{t.cosine}</button>
   </Fragment>
-  <label class="or-slider">
-    <span class="dx-lab">{t.n}</span>
-    <input type="range" min="3" max="20" step="1" value="12" data-dx="n" aria-label={t.n} />
-    <b data-dx="nval"></b>
-  </label>
+  <div class="or-top">
+  <div class="or-left">
+    <label class="or-slider">
+      <span class="dx-lab">{t.n}</span>
+      <input type="range" min="3" max="20" step="1" value="12" data-dx="n" aria-label={t.n} />
+      <b data-dx="nval"></b>
+    </label>
+    <span class="or-sets">{t.sets}</span>
+    <span class="or-sets">{t.cosine}: {t.cos_sub}</span>
+  </div>
+  <div class="or-formulas">
+    <button type="button" class="or-card is-on" data-dx-tab="m" data-dx-val="count">
+      <span class="or-name">{t.count}</span>
+      <span class="or-math"><span>|<i>A</i> ∩ <i>X</i>|</span></span>
+      <span class="or-live dx-mono" data-dx="live-count"></span>
+    </button>
+    <button type="button" class="or-card" data-dx-tab="m" data-dx-val="jaccard">
+      <span class="or-name">{t.jaccard}</span>
+      <span class="or-math">
+        <span class="or-frac"><span>|<i>A</i> ∩ <i>X</i>|</span><span class="or-den">|<i>A</i> ∪ <i>X</i>|</span></span>
+      </span>
+      <span class="or-live dx-mono" data-dx="live-jaccard"></span>
+    </button>
+    <button type="button" class="or-card" data-dx-tab="m" data-dx-val="cosine">
+      <span class="or-name">{t.cosine}</span>
+      <span class="or-math">
+        <span class="or-frac">
+          <span>|<i>A</i> ∩ <i>X</i>|</span>
+          <span class="or-den">√<span class="or-rad">|<i>A</i>| · |<i>X</i>|</span></span>
+        </span>
+      </span>
+      <span class="or-live dx-mono" data-dx="live-cosine"></span>
+    </button>
+  </div>
+  </div>
   <div class="or-rows" data-dx="rows" data-or={JSON.stringify(data)}></div>
 </DpKit>
 
@@ -171,6 +211,14 @@ const data = {
         );
       });
       get('rows').replaceChildren(...rows);
+      /* 식 카드마다 지금의 H를 대입한 값 */
+      for (const k of ['count', 'jaccard', 'cosine']) {
+        const keep = m;
+        m = k;
+        const h = score('H', n);
+        m = keep;
+        get(`live-${k}`).textContent = K.fill(S.live, { f: k === 'count' ? String(h.s) : h.f, v: k === 'count' ? String(h.v) : h.v.toFixed(3) }).replace(/^(H[:：] )(\d+) = \2$/, '$1$2');
+      }
       const name = S[`by_${m}`];
       const head = top.length > 1 ? K.fill(S.tie, { m: name }) : K.fill(S.winner, { m: name, v: top[0] });
       const rec = top.length > 1 ? '' : top[0] === 'C' ? S.rec_c : K.fill(S.rec_h, { n: n - D.lists.H.length });
@@ -186,19 +234,97 @@ const data = {
 </script>
 
 <style is:global>
+  .aas-overlap-ratio .or-top {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6em 1.2em;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 0 0.7em;
+  }
+  .aas-overlap-ratio .or-left {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2em;
+  }
   .aas-overlap-ratio .or-slider {
     display: flex;
     gap: 0.6em;
     align-items: center;
-    margin: 0 0 0.6em;
+    margin: 0 0 0.3em;
   }
   .aas-overlap-ratio .or-slider input {
     width: 12em;
     accent-color: var(--aas-accent);
   }
+  .aas-overlap-ratio .or-formulas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4em 0.5em;
+    align-items: stretch;
+  }
+  .aas-overlap-ratio .or-card {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    justify-items: center;
+    gap: 0.15em;
+    min-width: 7.5em;
+    padding: 0.25em 0.7em 0.3em;
+    font: inherit;
+    border: 1.5px solid var(--dx-line);
+    border-radius: 0.6em;
+    background: var(--aas-bg);
+    color: var(--aas-text);
+    cursor: pointer;
+  }
+  .aas-overlap-ratio .or-card:hover {
+    border-color: var(--aas-accent);
+  }
+  .aas-overlap-ratio .or-card.is-on {
+    border-color: var(--aas-accent);
+    background: color-mix(in srgb, var(--aas-accent) 12%, var(--aas-bg));
+  }
+  .aas-overlap-ratio .or-name {
+    font-size: 0.72em;
+    font-weight: 700;
+    color: var(--aas-muted);
+  }
+  .aas-overlap-ratio .or-card.is-on .or-name {
+    color: var(--aas-accent);
+  }
+  .aas-overlap-ratio .or-math {
+    display: flex;
+    align-items: center;
+    font-family: KaTeX_Main, 'Times New Roman', serif;
+    font-size: 1em;
+    white-space: nowrap;
+  }
+  .aas-overlap-ratio .or-frac {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    line-height: 1.25;
+  }
+  .aas-overlap-ratio .or-den {
+    padding-top: 0.1em;
+    border-top: 1px solid currentColor;
+  }
+  .aas-overlap-ratio .or-rad {
+    border-top: 1px solid currentColor;
+  }
+  .aas-overlap-ratio .or-live {
+    font-size: 0.7em;
+  }
+  .aas-overlap-ratio .or-card.is-on .or-live {
+    font-weight: 700;
+  }
+  .aas-overlap-ratio .or-sets {
+    font-size: 0.68em;
+    color: var(--aas-muted);
+  }
   .aas-overlap-ratio .or-rows {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) 13em;
+    grid-template-columns: auto minmax(0, 1fr) 18em;
     gap: 0.35em 0.8em;
     align-items: center;
   }
@@ -242,7 +368,7 @@ const data = {
   }
   .aas-overlap-ratio .or-val {
     display: grid;
-    grid-template-columns: 1fr 3.2em;
+    grid-template-columns: 1fr 3.2em 6.6em;
     gap: 0 0.5em;
     align-items: center;
   }
@@ -251,8 +377,8 @@ const data = {
     font-family: var(--aas-mono, monospace);
   }
   .aas-overlap-ratio .or-val small {
-    grid-column: 1 / -1;
-    font-size: 0.7em;
+    font-size: 0.68em;
+    white-space: nowrap;
     color: var(--aas-muted);
   }
   .aas-overlap-ratio .or-val.is-top b {
@@ -274,5 +400,18 @@ const data = {
   }
   .aas-overlap-ratio .or-val.is-top .or-bar i {
     background: var(--aas-role-eval);
+  }
+  /* 좁은 화면: 막대와 값을 영화 목록 아래 줄로 내린다. */
+  @media (max-width: 640px) {
+    .aas-overlap-ratio .or-rows {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+    .aas-overlap-ratio .or-val {
+      grid-column: 2;
+      margin-bottom: 0.4em;
+    }
+    .aas-overlap-ratio .or-row.is-a > span:last-child {
+      display: none;
+    }
   }
 </style>
