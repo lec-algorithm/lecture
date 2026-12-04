@@ -24,6 +24,12 @@ import MeanCenterDemo from '@components/MeanCenterDemo.astro';
 import ItemTableDemo from '@components/ItemTableDemo.astro';
 import SparsityDemo from '@components/SparsityDemo.astro';
 import ProfileLabDemo from '@components/ProfileLabDemo.astro';
+import OverlapRatioDemo from '@components/OverlapRatioDemo.astro';
+import CoWatchDemo from '@components/CoWatchDemo.astro';
+import ShillingDemo from '@components/ShillingDemo.astro';
+import FilterBubbleDemo from '@components/FilterBubbleDemo.astro';
+import SwitchHybridDemo from '@components/SwitchHybridDemo.astro';
+import MatrixFactorDemo from '@components/MatrixFactorDemo.astro';
 
 > Bonus material that is not in the syllabus. It is not on the exam.  
 > When Netflix picks your next movie or Spotify your next song, the job is
@@ -89,6 +95,27 @@ A shares 2 movies with C, 1 with B and 0 with D. The number beside a candidate i
 the sum of overlaps of the people who like it, so C's *Harbin* and
 *Exhuma* lead with 2, and B's two movies follow with 1. Pick D
 and nobody overlaps, so there are no candidates.
+
+### The heavy viewer wins \{#overlap-ratio}
+
+Using the raw overlap count has a problem. Someone who likes lots of movies
+overlaps with everyone. H below likes three of A's movies and plenty of
+others besides. Change how many movies H likes with the slider, and pick a
+measure with the chips above.
+
+<OverlapRatioDemo />
+
+- **By count**, H always beats C (2) with 3. Then any movie H likes becomes a
+  candidate.
+- **Jaccard similarity** divides the overlap by the number of movies either
+  person likes. C gets $$2/6 = 0.333$$, and H with 12 movies gets
+  $$3/13 = 0.231$$, so C leads. At 8 movies H ties C with $$3/9$$.
+- **Cosine** behaves similarly. For vectors with 1 for liked and 0 otherwise,
+  cosine is the overlap divided by the square root of the product of the two
+  list lengths. C gets 0.500, H with 12 movies 0.433, and they tie at 9.
+
+Dividing by length to look at "in what proportion" rather than "how many" is
+exactly what cosine similarity in the next section does.
 
 This approach does not need to know what a movie is. It looks at neither
 genre nor director, only at who liked what. **Needing no domain knowledge**
@@ -419,6 +446,21 @@ A value off the scale, like 5.155, is cut to 5 when used.
 
 ### Item-based \{#item-based}
 
+Item-based filtering starts from a simple question: "What else did the
+people who watched this movie watch?" The dots show what ten viewers watched.
+Click a movie and its viewers turn orange, the cells they also watched turn
+blue, and the count of shared viewers appears on the right.
+
+<CoWatchDemo />
+
+Pick *Spider-Man: Brand New Day* and, by count, *KPop Demon Hunters* wins with
+5. But all ten viewers saw it, so it overlaps a lot with any movie you pick.
+Switch to **cosine** and dividing by both audiences puts *F1 The Movie* first
+at $$4/\sqrt{5 \times 4} = 0.894$$, while *KPop Demon Hunters* drops to
+$$5/\sqrt{5 \times 10} = 0.707$$. Pick *Inside Out 2* and *The King's
+Warden* rises to 0.800. Dividing so that a hit does not take over every
+recommendation is why we compare columns with cosine below.
+
 This time we line up **columns** instead of rows. Compare the M3 column by
 cosine with each column of a movie A has already rated, pick the
 $$k = 2$$ most similar, and average **A's own ratings** of those movies,
@@ -536,6 +578,32 @@ neighbor can appear. M7 gets a prediction only once one of the neighbors
 rates it.
 
 <ColdStartDemo content={false} />
+
+### Fake ratings \{#shilling}
+
+Collaborative filtering trusts ratings as they are. It does not ask who left a
+rating or why. That makes it vulnerable to deliberately planted ratings, which
+is called a **shilling attack**.
+
+The recipe is simple. Create fake accounts that rate exactly like the target
+user. Pearson gives them a similarity of 1, so they become neighbors at once.
+Then give the movie to push a 5. Let us add fake accounts to the matrix from
+Example 1. Each fake gives the four movies A rated the same ratings as A, and
+gives M6 a 5.
+
+<ShillingDemo />
+
+- With one fake, the neighbors are C, the fake and B, and the M6 prediction
+  rises from 1.536 to **2.745**.
+- With two, the neighbors are C and the two fakes, and M6 reaches **4.000**,
+  tied with M3.
+- Turn on **push M3 down** so the fakes give the rival M3 a 1, and two fakes
+  are enough: M3 falls to 2.000 and A is recommended M6 first.
+- From three on, the three neighbor slots are full and nothing changes.
+
+Real services filter out brand-new accounts, ratings that arrive in a burst,
+and clusters of identical ratings. Accepting ratings only from people who
+bought or watched the item also helps.
 
 ## Example 2. Content-based filtering \{#content-based}
 
@@ -708,6 +776,32 @@ appears at once.
 
 <ColdStartDemo />
 
+### Only ever more of the same \{#filter-bubble}
+
+"Recommends only similar things" is not a one-time limit. You see a
+recommendation, rate what you watched, and the rebuilt profile makes the next
+recommendation even more similar. This narrowing is called a **filter
+bubble**.
+
+Let us recommend one movie a week for six weeks, starting from A in Example 2.
+The question mark on a dashed card is the rating A would give after watching,
+and the system does not know it. A actually likes drama too, but the first
+four movies barely show it.
+
+<FilterBubbleDemo />
+
+- **Similar only**: Mission: Impossible, Avatar, Dune, Deadpool & Wolverine,
+  I, the Executioner, Harbin. All six contain action and the average is 4.17.
+  Not one drama-only movie appears.
+- **Something unfamiliar every other week**: in even weeks we pick the
+  lowest-scoring movie. In week 4 A meets *The King's Warden* and gives it a 5,
+  and the drama in the profile rises from 1 to 3. In exchange, A gives
+  *Wicked* a 2, and the average dips to 3.83.
+
+This is the tug of war between using what you know (exploitation) and finding
+out what you do not (exploration). Real services also mix in something
+different on purpose.
+
 ## How the two differ \{#comparison}
 
 | | Collaborative filtering | Content-based filtering |
@@ -735,8 +829,8 @@ $$
 
 A small example first mixes collaborative scores (0.8, 0.7, 0.3) and
 content scores (0.6, 0.9, 0.4) for three items. For A,
-we divide the Pearson predictions from Example 1 by 5 to put them on a 0–1
-scale and mix them with the scores from Example 2. M7 has no collaborative
+we divide the Pearson predictions from Example 1 by 5 so their size matches
+the content scores, and mix them with the scores from Example 2. M7 has no collaborative
 score, so it uses its content score as is.
 
 Move $$\alpha$$. Each bar stacks the collaborative share and the content
@@ -764,9 +858,92 @@ hybrid = 0.5 * collaborative + 0.5 * content
 - The two cover each other's weaknesses, but you have to run both systems
   and choose $$\alpha$$, so **the implementation gets more complex**.
 
-Real services also switch rather than add: use content-based filtering for
-a new user, then move to collaborative filtering once enough history builds
-up.
+### Switching as ratings pile up \{#switching}
+
+Besides a weighted sum, real services also **switch**. For someone with no
+ratings they show what many people liked, after a few ratings they use
+content-based filtering, and once there is enough to trust neighbors they use
+collaborative filtering. The demo assumes A has just signed up and adds A's
+ratings one at a time: M1 5, M2 5, M4 4, M5 2. The mixing weight grows with
+the number of ratings $$n$$ as $$\alpha = n / (n + 3)$$. You can also click a
+cell to change a rating yourself.
+
+<SwitchHybridDemo />
+
+- **No ratings**: no profile and no neighbors. M1 and M3, with an average of
+  3.5 from others, lead at 0.700. M7, which nobody has seen, is not ranked.
+- **One and two ratings**: there is a profile, but Pearson cannot be measured
+  yet. One rating minus its mean is 0, and so are two ratings of 5 and 5. Only
+  content is used, and M7, with the broadest genres, leads at 0.816 and 0.707.
+- **Three ratings**: neighbors appear: C (1.000), B (0.500) and D (0.500). But
+  D actually has the opposite taste. With only three points, it fit by chance.
+- **Four ratings**: the neighbors settle on C and B, and $$\alpha = 0.571$$.
+  M3 0.854, M7 0.764 and M6 0.257 come in the same order the practice code gave A.
+
+## Reference. The Netflix Prize \{#netflix-prize}
+
+In 2006 Netflix released about 100 million ratings that about 480,000 users had
+given to about 18,000 movies, and offered a million dollars to the team that
+cut its own system's prediction error (RMSE) by 10%. This is the "nearly 99%
+blank" data mentioned earlier. In 2009 a team crossed the line, and one of the
+key ingredients among the many methods the winners used was **matrix
+factorization**.
+
+### Hidden factors instead of neighbors \{#matrix-factorization}
+
+Matrix factorization does not look for neighbors. Instead it gives user $$u$$
+and movie $$i$$ vectors $$p_u$$ and $$q_i$$ of $$k$$ numbers each, and fits
+them so that a rating is the dot product of the two.
+
+$$
+\hat{r}_{u,i} = p_u \cdot q_i
+$$
+
+For each known cell, compute the error $$e = r_{u,i} - p_u \cdot q_i$$ and
+nudge both vectors in the direction that shrinks it, by a step size $$\eta$$. This is stochastic
+gradient descent. A small penalty $$\lambda$$ keeps the vectors from growing
+too large. Both updates use the values from before the step.
+
+$$
+p_u \leftarrow p_u + \eta \, (e \, q_i - \lambda \, p_u), \qquad
+q_i \leftarrow q_i + \eta \, (e \, p_u - \lambda \, q_i)
+$$
+
+Nobody tells the factors what they mean. Let us run it on the matrix from
+Example 1. One step goes over the 28 known cells ten times, and the small
+number under each cell is the current prediction, green when it is within 0.5. The
+plot shows the first two factors of the users and movies.
+
+<MatrixFactorDemo />
+
+- **Two factors**: after 300 passes the error on known cells falls to 0.388,
+  and A's blanks are M3 5.33 and M6 1.10. Values above 5 are clipped to 5 when
+  used. In the plot, M1–M4 and A, B, C gather on one side, M5, M6 and D on the
+  other, with E in between. We never gave it genres, yet an action-side axis and
+  a drama-side axis appeared.
+- **One factor**: everything is explained by "how generous a rating is", so the
+  error stops at 1.199 and A's M6 comes out high at 3.79.
+- **Three factors**: there are $$(5 + 6) \times 3 = 33$$ numbers to fit but only
+  28 known cells. The error is smaller at 0.169, but it is closer to memorizing,
+  and the M6 prediction wobbles to 2.53.
+
+More factors fit the known cells better but can make the blanks worse. In
+practice some cells are held out as a test set to choose the number of factors
+and $$\lambda$$.
+
+### Ratings are personal data too \{#privacy}
+
+The contest data was released with user names replaced by numbers. In 2008,
+however, researchers matched it against ratings people had posted under their
+names on a public movie site (IMDb) and re-identified some users. A few ratings
+with dates were enough to narrow hundreds of thousands of people down to almost
+one. What someone watched can reveal sensitive things such as political views
+or sexual orientation. Netflix faced a lawsuit over this and in 2010 canceled
+its plan for a second contest.
+
+Sparse data is a fingerprint in itself. The more blanks there are, the more the
+remaining cells differ from person to person. When building a recommender, how
+you handle the data matters as much as accuracy.
 
 ## What to keep from this topic \{#takeaway}
 
@@ -783,6 +960,9 @@ up.
 - **Content-based filtering** compares item features with a user profile.
   It handles new items but not new users, and needs content analysis first.
 - **Hybrids** mix the two scores to fill each other's gaps.
+- **Recommendations change people, and people can fool them.** Showing only
+  the similar narrows what people see (a filter bubble), and fake ratings sway
+  predictions.
 
 ## Practice code \{#code}
 
@@ -817,9 +997,10 @@ run things.
 ## History \{#changelog}
 
 The slides and this note are versioned together. The current version is
-**v2**, shown at the bottom left of the slides.
+**v3**, shown at the bottom left of the slides.
 
 | Version | Date | Changes |
 | --- | --- | --- |
 | v1 | 2026-10-28 | First release |
 | v2 | 2026-11-04 | Added eight demos (overlap of liked movies, cosine table, subtracting a value, weighted-mean balance, two prediction formulas, item similarity table, a matrix going empty, profile lab). Existing demos now carry the movie table and the scores being mixed, so there is no need to page back |
+| v3 | 2026-12-04 | Replaced the movies with 2024–2026 releases. Changed what C likes in the overlap example so it no longer contradicts the rating matrix. Added six demos (overlap count vs. ratio, movies watched together, fake ratings, filter bubble, switching hybrid, matrix factorization). Added a reference section (the Netflix Prize, ratings and privacy) |
