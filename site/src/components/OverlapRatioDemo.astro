@@ -41,13 +41,17 @@ const STRINGS: Record<string, Record<string, string>> = {
     by_cosine: '코사인으로는',
     winner: '{m} A와 가장 가까운 사람이 {v}입니다.',
     tie: '{m} C와 H가 같습니다.',
-    w_count: 'H는 {n}편을 좋아해서 누구와도 잘 겹칩니다. 겹침 수로는 H가 언제나 이깁니다.',
-    w_jaccard: '자카드는 둘 중 한 사람이라도 좋아한 영화 수로 나눕니다. H가 9편 이상 좋아하면 C가 앞섭니다.',
-    w_cosine: '코사인은 두 사람의 목록 길이로 나눕니다. H가 10편 이상 좋아하면 C가 앞섭니다.',
+    w_count: 'H는 {n}편을 좋아해서 누구와도 잘 겹칩니다. 겹침 수는 목록 길이를 보지 않으니 많이 본 사람이 언제나 이깁니다.',
+    w_jaccard: '자카드는 둘의 목록을 합친 {u}편 중 함께 좋아한 {s}편의 비율이라, H가 많이 볼수록 분모만 커집니다. H가 9편 이상 좋아하면 C가 앞섭니다.',
+    w_cosine: '코사인은 A 쪽에서 겹친 비율 {s}/{a}와 H 쪽에서 겹친 비율 {s}/{x}의 기하평균이라, H 쪽 비율이 낮으면 깎입니다. H가 10편 이상 좋아하면 C가 앞섭니다.',
     rec_c: 'C를 따르면 하얼빈·파묘를 추천합니다.',
     rec_h: 'H를 따르면 H가 좋아한 다른 영화 {n}편이 후보가 됩니다.',
     sets: 'A, X: 두 사람이 좋아한 영화의 집합 · |A|: 그 편수',
     cos_sub: '좋아함 1, 아님 0인 벡터의 코사인',
+    mean_count: '함께 좋아한 편수',
+    mean_jaccard: '합친 목록 중 겹친 비율',
+    mean_cosine: '양쪽 겹침 비율의 기하평균',
+    live_cos: 'H: √({s}/{a} × {s}/{x}) = {v}',
     live: 'H: {f} = {v}',
   },
   en: {
@@ -67,13 +71,17 @@ const STRINGS: Record<string, Record<string, string>> = {
     by_cosine: 'By cosine,',
     winner: '{m} the person closest to A is {v}.',
     tie: '{m} C and H are tied.',
-    w_count: 'H likes {n} movies, so H overlaps with everyone. By count, H always wins.',
-    w_jaccard: 'Jaccard divides by the number of movies either of them likes. Once H likes 9 or more, C leads.',
-    w_cosine: 'Cosine divides by the lengths of both lists. Once H likes 10 or more, C leads.',
+    w_count: 'H likes {n} movies, so H overlaps with everyone. The count ignores list length, so the heavy viewer always wins.',
+    w_jaccard: 'Jaccard is the share of the {u} movies on the combined list that both like ({s}), so the more H watches, the bigger the denominator. Once H likes 9 or more, C leads.',
+    w_cosine: 'Cosine is the geometric mean of the overlap share on A’s side ({s}/{a}) and on H’s side ({s}/{x}), so a low share on H’s side pulls it down. Once H likes 10 or more, C leads.',
     rec_c: 'Following C recommends Harbin and Exhuma.',
     rec_h: 'Following H makes H’s {n} other movies the candidates.',
     sets: 'A, X: the sets of movies each person likes · |A|: how many',
     cos_sub: 'cosine of 1/0 “likes” vectors',
+    mean_count: 'movies both like',
+    mean_jaccard: 'overlap share of the combined list',
+    mean_cosine: 'geometric mean of both overlap shares',
+    live_cos: 'H: √({s}/{a} × {s}/{x}) = {v}',
     live: 'H: {f} = {v}',
   },
   zh: {
@@ -93,13 +101,17 @@ const STRINGS: Record<string, Record<string, string>> = {
     by_cosine: '按余弦，',
     winner: '{m}与 A 最接近的是 {v}。',
     tie: '{m}C 与 H 相同。',
-    w_count: 'H 喜欢 {n} 部电影，和谁都容易重合。按重合数，H 总是赢。',
-    w_jaccard: 'Jaccard 除以两人中至少一人喜欢的电影数。H 喜欢 9 部以上时 C 领先。',
-    w_cosine: '余弦除以两人列表长度。H 喜欢 10 部以上时 C 领先。',
+    w_count: 'H 喜欢 {n} 部电影，和谁都容易重合。重合数不看列表长度，所以看得多的人总是赢。',
+    w_jaccard: 'Jaccard 是两人合并列表 {u} 部中共同喜欢的 {s} 部所占比例，H 看得越多，分母越大。H 喜欢 9 部以上时 C 领先。',
+    w_cosine: '余弦是 A 这边的重合比例 {s}/{a} 和 H 这边的重合比例 {s}/{x} 的几何平均，H 这边比例低就会被拉低。H 喜欢 10 部以上时 C 领先。',
     rec_c: '跟着 C 走，会推荐《哈尔滨》《破墓》。',
     rec_h: '跟着 H 走，H 喜欢的其他 {n} 部电影成为候选。',
     sets: 'A、X：两人喜欢的电影集合 · |A|：电影部数',
     cos_sub: '喜欢为 1、否则为 0 的向量的余弦',
+    mean_count: '共同喜欢的部数',
+    mean_jaccard: '合并列表中重合的比例',
+    mean_cosine: '双方重合率的几何平均',
+    live_cos: 'H：√({s}/{a} × {s}/{x}) = {v}',
     live: 'H：{f} = {v}',
   },
 };
@@ -137,6 +149,7 @@ const data = {
     <button type="button" class="or-card is-on" data-dx-tab="m" data-dx-val="count">
       <span class="or-name">{t.count}</span>
       <span class="or-math"><span>|<i>A</i> ∩ <i>X</i>|</span></span>
+      <span class="or-mean">{t.mean_count}</span>
       <span class="or-live dx-mono" data-dx="live-count"></span>
     </button>
     <button type="button" class="or-card" data-dx-tab="m" data-dx-val="jaccard">
@@ -144,6 +157,7 @@ const data = {
       <span class="or-math">
         <span class="or-frac"><span>|<i>A</i> ∩ <i>X</i>|</span><span class="or-den">|<i>A</i> ∪ <i>X</i>|</span></span>
       </span>
+      <span class="or-mean">{t.mean_jaccard}</span>
       <span class="or-live dx-mono" data-dx="live-jaccard"></span>
     </button>
     <button type="button" class="or-card" data-dx-tab="m" data-dx-val="cosine">
@@ -154,6 +168,7 @@ const data = {
           <span class="or-den">√<span class="or-rad">|<i>A</i>| · |<i>X</i>|</span></span>
         </span>
       </span>
+      <span class="or-mean">{t.mean_cosine}</span>
       <span class="or-live dx-mono" data-dx="live-cosine"></span>
     </button>
   </div>
@@ -217,12 +232,13 @@ const data = {
         m = k;
         const h = score('H', n);
         m = keep;
-        get(`live-${k}`).textContent = K.fill(S.live, { f: k === 'count' ? String(h.s) : h.f, v: k === 'count' ? String(h.v) : h.v.toFixed(3) }).replace(/^(H[:：] )(\d+) = \2$/, '$1$2');
+        get(`live-${k}`).textContent = k === 'cosine' ? K.fill(S.live_cos, { s: h.s, a: A.length, x: n, v: h.v.toFixed(3) }) : K.fill(S.live, { f: k === 'count' ? String(h.s) : h.f, v: k === 'count' ? String(h.v) : h.v.toFixed(3) }).replace(/^(H[:：] ?)(\d+) = \2$/, '$1$2');
       }
       const name = S[`by_${m}`];
       const head = top.length > 1 ? K.fill(S.tie, { m: name }) : K.fill(S.winner, { m: name, v: top[0] });
       const rec = top.length > 1 ? '' : top[0] === 'C' ? S.rec_c : K.fill(S.rec_h, { n: n - D.lists.H.length });
-      K.lines(note, head, K.fill(S[`w_${m}`], { n }), rec);
+      const hs = D.lists.H.filter((x) => A.includes(x)).length;
+      K.lines(note, head, K.fill(S[`w_${m}`], { n, s: hs, a: A.length, x: n, u: A.length + n - hs }), rec);
     }
     tabs('m', (v) => {
       m = v;
@@ -265,7 +281,7 @@ const data = {
   }
   .aas-overlap-ratio .or-card {
     display: grid;
-    grid-template-rows: auto 1fr auto;
+    grid-template-rows: auto 1fr auto auto;
     justify-items: center;
     gap: 0.15em;
     min-width: 7.5em;
@@ -311,6 +327,13 @@ const data = {
   }
   .aas-overlap-ratio .or-rad {
     border-top: 1px solid currentColor;
+  }
+  .aas-overlap-ratio .or-mean {
+    max-width: 11em;
+    font-size: 0.6em;
+    line-height: 1.3;
+    text-align: center;
+    color: var(--aas-muted);
   }
   .aas-overlap-ratio .or-live {
     font-size: 0.7em;
