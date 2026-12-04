@@ -1,6 +1,6 @@
 ---
 title: "Topic 15. Recommender Systems (bonus)"
-description: "Collaborative filtering (user-based and item-based) that fills the blanks of a rating matrix, content-based filtering that picks by item features, where each falls short, and hybrids. Bonus material, outside the exam scope"
+description: "Collaborative filtering (user-based and item-based) that fills the blanks of a rating matrix, content-based filtering that picks by item features, where each falls short, hybrids, and from movie vectors to RAG and vector search. Bonus material, outside the exam scope"
 date: 2026-08-25
 category: applied
 order: "9085"
@@ -30,6 +30,9 @@ import ShillingDemo from '@components/ShillingDemo.astro';
 import FilterBubbleDemo from '@components/FilterBubbleDemo.astro';
 import SwitchHybridDemo from '@components/SwitchHybridDemo.astro';
 import MatrixFactorDemo from '@components/MatrixFactorDemo.astro';
+import MovieVectorDemo from '@components/MovieVectorDemo.astro';
+import RagDemo from '@components/RagDemo.astro';
+import VectorSearchDemo from '@components/VectorSearchDemo.astro';
 
 > Bonus material that is not in the syllabus. It is not on the exam.  
 > When Netflix picks your next movie or Spotify your next song, the job is
@@ -945,6 +948,118 @@ Sparse data is a fingerprint in itself. The more blanks there are, the more the
 remaining cells differ from person to person. When building a recommender, how
 you handle the data matters as much as accuracy.
 
+## Reference. From movie vectors to RAG \{#rag}
+
+The item-based step already measured cosine between movie columns. That treats each movie as a
+vector. The same idea is used well beyond recommendation: the retrieval step of RAG, which an AI
+agent uses to find material before it answers, is exactly this computation.
+
+### A movie is a vector too \{#item-vectors}
+
+One column of the rating matrix is a vector whose axes are the five users. The Roundup: Punishment
+(M1) is $$(5, 5, 4, 1, 4)$$. There are several ways to turn a movie into a vector.
+
+| Movie vector | Axes | How it is made | New movie M7 |
+| --- | --- | --- | --- |
+| Rating column | 5 users | Collect the ratings it got | No vector |
+| Genre | 4 genres | Set by people | Ready at once |
+| Latent factors | K | Learned from ratings ([matrix factorization](#matrix-factorization)) | No vector |
+| Embedding | Hundreds to thousands | Learned by a model from its synopsis | Ready at once |
+
+Measure the cosine between every pair of movies and you get a movie × movie table. One row of the
+table is that movie's ranking of "similar movies". A shop's "similar items" list is such a table
+computed in advance. Switch the vector in the demo below and compare the tables. Click a cell or a
+movie number to see the movies nearest to it.
+
+<MovieVectorDemo />
+
+- **Rating column**: the movies nearest M1 are M4 (0.994) and M2 (0.984). All ratings are positive,
+  so even the farthest pair, M1 and M6, scores 0.562. The weakness of cosine we saw under
+  [Pearson correlation](#pearson) shows up on the movie side as well. The item-based practice code
+  uses this vector.
+- **Mean-centered**: subtract each user's own mean first (adjusted cosine), and M1–M4 are positive
+  with each other but negative with M5 and M6, so action and drama split by sign. M1 and M6 score
+  -0.875.
+- **Genre**: M7, which nobody has rated, still has a vector and becomes a neighbor of M1, M3, and M4
+  at 0.816. With only four axes there are many ties, and M3 and M4, both Action + Sci-fi, score
+  1.000 and cannot be told apart.
+
+What we build the vector from decides what "similar" means.
+
+### RAG: find it, then attach it \{#rag-pipeline}
+
+An LLM does not know what was not in its training data: what happened after training, a company's
+internal documents, this course's material. It may even make up a plausible answer it does not know
+(a hallucination). **RAG** (Retrieval-Augmented Generation) finds material before answering and
+attaches it to the question.
+
+1. Split the material into chunks of a few paragraphs and store an embedding vector for each in
+   advance. This is like computing the item similarity table in advance.
+2. Turn the question into a vector with the same embedding model.
+3. Pick the k chunks with the highest cosine to the question vector.
+4. Put those chunks in the prompt with the question and let the LLM answer.
+
+An embedding model turns text into a vector of hundreds to thousands of dimensions. It is trained so
+that texts with close meanings point in close directions, so it finds matches even without shared
+words. An agent keeps this search as a tool. It looks at the question, decides whether to search and
+what to search for, and if the results fall short it changes the query and calls the tool again.
+
+### Recommendation and RAG are the same computation \{#rag-vs-recsys}
+
+| Recommendation | RAG |
+| --- | --- |
+| Movie | Chunk of material |
+| Movie vector | Chunk embedding |
+| My taste profile | Question vector |
+| Show the top N movies by cosine | Attach the top k chunks by cosine to the prompt |
+| Hybrid: collaborative + content | Hybrid search: keyword match + vector |
+
+Embeddings come from the text itself, so they are close to **content-based** filtering and share its
+strengths and weaknesses. New material is found as soon as it is added, so there is no cold start for
+new items. On the other hand, chunks that are merely similar but hold no answer slip in. In practice
+keyword search and vector search are mixed, and the picked chunks are often re-ranked by another
+model.
+
+The material in the demo below is eight chunks of this course. The embedding is nine hand-made axes
+(similarity, users, items, rating scale, newcomer, features, mixing, risk, contest). Unlike a real
+model you can see what each axis means, but the picking is the same computation.
+
+<RagDemo />
+
+- **Someone who joined yesterday**: it picks Cold start (0.862) and Hybrid (0.707). The question never
+  says "cold start", yet that chunk is found. A search that only matched words would have missed it.
+- **The Netflix Prize year**: the answer is not in the material. Even first place, User-based, is only
+  0.300. If we still fill k slots and send them, the LLM may build an answer out of unrelated
+  material. Turn on the 0.5 cutoff and nothing is sent, so the LLM can be told to say it does not
+  know.
+- **Adding the Netflix chunk**: that chunk takes first place at 0.953. Adding material without
+  retraining the model is RAG's strength. It is the same as content-based filtering recommending a
+  new movie from its genres alone.
+
+### The cost of vector search \{#vector-search}
+
+An exact search takes a dot product with all $$n$$ chunks for each question, which is
+$$O(n \cdot d)$$. A min-heap of size k picks the top k in $$O(n \log k)$$. With $$n$$ = one million
+and $$d$$ = 1,000, one question costs a billion multiplications. Large services therefore use
+**approximate nearest neighbor** (ANN) search. They build an index in advance and look at only part of
+the data, at the price of sometimes missing a few true answers.
+
+- **IVF**: split the vectors into buckets with k-means. For a query, compare with the bucket centers
+  first, then only with the vectors in the nearest $$p$$ buckets.
+- **HNSW**: build a graph linking nearby vectors, in several layers. Walk toward the query in big
+  steps on the upper layers and in fine steps on the lower ones.
+
+The demo below is IVF with 240 points in 8 buckets. Click the picture to move the query.
+
+<VectorSearchDemo />
+
+- **One bucket**: 25 distance computations (8 centers, 17 points), but only 1 of the 5 nearest is
+  found. The other four sit in the bucket next door.
+- **Two buckets**: 55 computations find all five.
+- **Average over 361 queries**: one bucket costs 39 for 87%, two cost 67 for 98%, three cost 97 for
+  100%. Far fewer than the 240 of a full scan, and almost every answer is found. Real services choose
+  $$p$$ by trading this ratio against speed.
+
 ## What to keep from this topic \{#takeaway}
 
 - Recommending is **predicting the blanks of a rating matrix and showing the
@@ -963,6 +1078,9 @@ you handle the data matters as much as accuracy.
 - **Recommendations change people, and people can fool them.** Showing only
   the similar narrows what people see (a filter bubble), and fake ratings sway
   predictions.
+- **Finding similar things is the same computation as RAG retrieval.** Turn movies or text chunks
+  into vectors and pick the top k by cosine. With lots of data, approximate nearest neighbor search
+  buys speed.
 
 ## Practice code \{#code}
 
@@ -1003,4 +1121,4 @@ The slides and this note are versioned together. The current version is
 | --- | --- | --- |
 | v1 | 2026-10-28 | First release |
 | v2 | 2026-11-04 | Added eight demos (overlap of liked movies, cosine table, subtracting a value, weighted-mean balance, two prediction formulas, item similarity table, a matrix going empty, profile lab). Existing demos now carry the movie table and the scores being mixed, so there is no need to page back |
-| v3 | 2026-12-04 | Replaced the movies with 2024–2026 releases. Changed what C likes in the overlap example so it no longer contradicts the rating matrix. Added six demos (overlap count vs. ratio, movies watched together, fake ratings, filter bubble, switching hybrid, matrix factorization). Added a reference section (the Netflix Prize, ratings and privacy) |
+| v3 | 2026-12-04 | Replaced the movies with 2024–2026 releases. Changed what C likes in the overlap example so it no longer contradicts the rating matrix. Added six demos (overlap count vs. ratio, movies watched together, fake ratings, filter bubble, switching hybrid, matrix factorization). Added two reference sections: the Netflix Prize (matrix factorization, ratings and privacy) and from movie vectors to RAG (movie × movie, RAG retrieval, and vector search demos) |
