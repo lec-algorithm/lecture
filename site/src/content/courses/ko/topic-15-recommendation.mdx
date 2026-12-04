@@ -25,6 +25,7 @@ import ItemTableDemo from '@components/ItemTableDemo.astro';
 import SparsityDemo from '@components/SparsityDemo.astro';
 import ProfileLabDemo from '@components/ProfileLabDemo.astro';
 import OverlapRatioDemo from '@components/OverlapRatioDemo.astro';
+import PrecisionRecallDemo from '@components/PrecisionRecallDemo.astro';
 import CoWatchDemo from '@components/CoWatchDemo.astro';
 import ShillingDemo from '@components/ShillingDemo.astro';
 import FilterBubbleDemo from '@components/FilterBubbleDemo.astro';
@@ -133,6 +134,43 @@ $$
 이 방식은 영화가 무엇인지 몰라도 됩니다. 장르도 감독도 보지 않고, 누가
 무엇을 좋아했는지만 봅니다. **도메인 지식이 필요 없다**는 것이 협업
 필터링의 가장 큰 장점입니다.
+
+### 정밀도와 재현율 \{#precision-recall}
+
+앞 절의 두 비율에는 이름이 있습니다. 수능 출제 예상 문제집으로 생각해 보겠습니다. 가상의
+이야기이고, 올해 수능에 실제로 출제된 문제가 500문제라고 둡니다. A 문제집은 30,000문제를
+예상해 그중 300문제가 나왔고, B 문제집은 1,000문제를 예상해 150문제가 나왔습니다.
+
+- **정밀도**(precision)는 예상한 문제 중 실제로 나온 비율입니다. A는 $$300/30000 = 0.01$$,
+  B는 $$150/1000 = 0.15$$입니다.
+- **재현율**(recall)은 실제로 나온 문제 중 예상했던 비율입니다. A는 $$300/500 = 0.6$$,
+  B는 $$150/500 = 0.3$$입니다.
+
+재현율만 보면 A가 낫지만, A는 많이 넣어서 많이 맞혔을 뿐입니다. 나올 만한 문제를 전부 넣으면
+재현율은 1이 됩니다. 반대로 확실한 몇 문제만 넣으면 정밀도는 1이 되지만 재현율은 바닥입니다.
+그래서 둘을 함께 봐야 합니다.
+
+예상한 문제의 집합을 $$P$$, 출제된 문제의 집합을 $$T$$로 두면 앞 절의 식과 그대로 이어집니다.
+
+$$
+\text{정밀도} = \frac{|P \cap T|}{|P|}, \qquad
+\text{재현율} = \frac{|P \cap T|}{|T|}, \qquad
+\cos(P, T) = \frac{|P \cap T|}{\sqrt{|P| \, |T|}} = \sqrt{\text{정밀도} \times \text{재현율}}
+$$
+
+- **코사인**은 정밀도와 재현율의 기하평균입니다. A는 0.077, B는 0.212입니다.
+- **F1 점수**는 조화평균 $$\frac{2 \cdot \text{정밀도} \cdot \text{재현율}}{\text{정밀도} + \text{재현율}}$$입니다.
+  집합으로 쓰면 $$2|P \cap T| / (|P| + |T|)$$이고, A는 0.020, B는 0.200입니다.
+- **자카드**는 $$|P \cap T| / |P \cup T|$$이고, A는 0.010, B는 0.111입니다. 자카드와 F1은
+  $$J = F_1 / (2 - F_1)$$ 관계라 늘 같은 쪽을 고릅니다.
+
+둘을 함께 보는 세 잣대는 모두 B를 고릅니다. 앞 절의 H를 예상, A의 목록을 정답으로 보면 H의
+재현율은 3/4, 정밀도는 20편일 때 3/20입니다. 많이 본 사람은 재현율로 이기고 정밀도로 집니다.
+
+추천을 평가할 때도 같은 잣대를 씁니다. 추천한 10편 중 사용자가 실제로 본 비율이
+precision@10, 사용자가 본 영화 중 추천 10편에 든 비율이 recall@10입니다.
+
+<PrecisionRecallDemo />
 
 ## 유사도를 숫자로: 코사인 유사도 \{#cosine}
 
@@ -1073,4 +1111,4 @@ src/topic-15-recommendation/
 | --- | --- | --- |
 | v1 | 2026-10-28 | 최초 공개 |
 | v2 | 2026-11-04 | 데모 여덟 개 추가: 겹치는 영화, 코사인 표, 같은 값 빼기, 가중 평균 저울, 두 예측식, 아이템 유사도 표, 비어 가는 행렬, 프로필 실험실. 기존 데모에 영화 표와 섞을 점수를 넣어 앞 슬라이드를 오가지 않아도 됨 |
-| v3 | 2026-12-04 | 영화를 2024\~2026년 개봉작으로 교체. 겹치는 영화 예제에서 C가 좋아한 영화가 평점 행렬과 어긋나지 않게 바꿈. 데모 여섯 개 추가: 겹침 수와 비율, 함께 본 영화, 가짜 평점, 필터 버블, 전환 하이브리드, 행렬 분해. 참고 절 두 개 추가: 넷플릭스 대회(행렬 분해, 평점과 개인정보, 그때와 지금), 영화로 보는 RAG(RAG 네 단계, 글 조각 검색, 벡터 검색 데모) |
+| v3 | 2026-12-04 | 영화를 2024\~2026년 개봉작으로 교체. 겹치는 영화 예제에서 C가 좋아한 영화가 평점 행렬과 어긋나지 않게 바꿈. 데모 일곱 개 추가: 겹침 수와 비율, 정밀도와 재현율, 함께 본 영화, 가짜 평점, 필터 버블, 전환 하이브리드, 행렬 분해. 참고 절 두 개 추가: 넷플릭스 대회(행렬 분해, 평점과 개인정보, 그때와 지금), 영화로 보는 RAG(RAG 네 단계, 글 조각 검색, 벡터 검색 데모) |

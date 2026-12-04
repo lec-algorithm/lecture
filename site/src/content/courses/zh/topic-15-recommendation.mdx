@@ -25,6 +25,7 @@ import ItemTableDemo from '@components/ItemTableDemo.astro';
 import SparsityDemo from '@components/SparsityDemo.astro';
 import ProfileLabDemo from '@components/ProfileLabDemo.astro';
 import OverlapRatioDemo from '@components/OverlapRatioDemo.astro';
+import PrecisionRecallDemo from '@components/PrecisionRecallDemo.astro';
 import CoWatchDemo from '@components/CoWatchDemo.astro';
 import ShillingDemo from '@components/ShillingDemo.astro';
 import FilterBubbleDemo from '@components/FilterBubbleDemo.astro';
@@ -123,6 +124,42 @@ $$
 
 这种方式不需要知道电影是什么。它不看类型也不看导演，只看谁喜欢了什么。
 **不需要领域知识**是协同过滤最大的优点。
+
+### 精确率与召回率 \{#precision-recall}
+
+上一节的两个比例有自己的名字。用高考押题集来想一想。这是虚构的例子，假设今年高考实际出的题
+一共 500 道。A 押题集押了 30,000 道，其中 300 道考到了；B 押题集押了 1,000 道，其中 150 道
+考到了。
+
+- **精确率**（precision）是押的题中实际考到的比例。A 是 $$300/30000 = 0.01$$，B 是
+  $$150/1000 = 0.15$$。
+- **召回率**（recall）是实际考题中押到的比例。A 是 $$300/500 = 0.6$$，B 是
+  $$150/500 = 0.3$$。
+
+只看召回率 A 更好，但 A 只是押得多所以中得多。把可能出的题全部押上，召回率就是 1。反过来只押
+几道有把握的题，精确率是 1，召回率却跌到谷底。所以两者要一起看。
+
+把押的题的集合记为 $$P$$，实际考题的集合记为 $$T$$，就和上一节的式子直接连上了。
+
+$$
+\text{精确率} = \frac{|P \cap T|}{|P|}, \qquad
+\text{召回率} = \frac{|P \cap T|}{|T|}, \qquad
+\cos(P, T) = \frac{|P \cap T|}{\sqrt{|P| \, |T|}} = \sqrt{\text{精确率} \times \text{召回率}}
+$$
+
+- **余弦**是精确率和召回率的几何平均。A 是 0.077，B 是 0.212。
+- **F1 分数**是调和平均 $$\frac{2 \cdot \text{精确率} \cdot \text{召回率}}{\text{精确率} + \text{召回率}}$$。
+  用集合写是 $$2|P \cap T| / (|P| + |T|)$$，A 是 0.020，B 是 0.200。
+- **Jaccard** 是 $$|P \cap T| / |P \cup T|$$，A 是 0.010，B 是 0.111。因为
+  $$J = F_1 / (2 - F_1)$$，Jaccard 和 F1 总是选同一边。
+
+同时看两者的三个指标都选 B。把上一节的 H 当作预测、A 的列表当作答案，H 的召回率是 3/4，
+喜欢 20 部时精确率是 3/20。看得多的人赢在召回率，输在精确率。
+
+评估推荐时也用同样的指标。推荐的 10 部中用户实际看过的比例是 precision@10，用户看过的电影中
+进入推荐前 10 部的比例是 recall@10。
+
+<PrecisionRecallDemo />
 
 ## 把相似度变成数字：余弦相似度 \{#cosine}
 
@@ -1003,4 +1040,4 @@ src/topic-15-recommendation/
 | --- | --- | --- |
 | v1 | 2026-10-28 | 首次公开 |
 | v2 | 2026-11-04 | 新增八个演示（喜欢的电影的重合、余弦表、减去同一个值、加权平均天平、两种预测公式、物品相似度表、逐渐变空的矩阵、画像实验室）。现有演示内加入了电影表和要混合的分数，不用再来回翻页 |
-| v3 | 2026-12-04 | 把电影换成 2024–2026 年的上映作品。修改重合示例中 C 喜欢的电影，使其不再与评分矩阵矛盾。新增六个演示（重合数与比例、一起看过的电影、假评分、过滤气泡、切换式混合、矩阵分解）。新增两个参考小节：Netflix 大奖赛（矩阵分解、评分与隐私、当年与现在），用电影看 RAG（RAG 的四个步骤、文本片段检索、向量检索演示） |
+| v3 | 2026-12-04 | 把电影换成 2024–2026 年的上映作品。修改重合示例中 C 喜欢的电影，使其不再与评分矩阵矛盾。新增七个演示（重合数与比例、精确率与召回率、一起看过的电影、假评分、过滤气泡、切换式混合、矩阵分解）。新增两个参考小节：Netflix 大奖赛（矩阵分解、评分与隐私、当年与现在），用电影看 RAG（RAG 的四个步骤、文本片段检索、向量检索演示） |

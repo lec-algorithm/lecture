@@ -25,6 +25,7 @@ import ItemTableDemo from '@components/ItemTableDemo.astro';
 import SparsityDemo from '@components/SparsityDemo.astro';
 import ProfileLabDemo from '@components/ProfileLabDemo.astro';
 import OverlapRatioDemo from '@components/OverlapRatioDemo.astro';
+import PrecisionRecallDemo from '@components/PrecisionRecallDemo.astro';
 import CoWatchDemo from '@components/CoWatchDemo.astro';
 import ShillingDemo from '@components/ShillingDemo.astro';
 import FilterBubbleDemo from '@components/FilterBubbleDemo.astro';
@@ -142,6 +143,51 @@ exactly what cosine similarity in the next section does.
 This approach does not need to know what a movie is. It looks at neither
 genre nor director, only at who liked what. **Needing no domain knowledge**
 is the biggest strength of collaborative filtering.
+
+### Precision and recall \{#precision-recall}
+
+The two shares in the previous section have names. Think of books of predicted
+exam questions for the CSAT, Korea's college entrance exam. This is a made-up
+story: say this year's exam set 500 questions in total. Book A predicted 30,000
+questions and 300 of them were on the exam. Book B predicted 1,000 and 150 were
+on the exam.
+
+- **Precision** is the share of predicted questions that were on the exam. A
+  gets $$300/30000 = 0.01$$ and B gets $$150/1000 = 0.15$$.
+- **Recall** is the share of exam questions that were predicted. A gets
+  $$300/500 = 0.6$$ and B gets $$150/500 = 0.3$$.
+
+On recall alone A is better, but A only hit more by predicting more. Include
+every likely question and recall becomes 1. Include only a few sure bets and
+precision becomes 1 while recall hits bottom. That is why the two are read
+together.
+
+With $$P$$ the set of predicted questions and $$T$$ the set of exam questions,
+the formulas connect directly to the previous section.
+
+$$
+\text{precision} = \frac{|P \cap T|}{|P|}, \qquad
+\text{recall} = \frac{|P \cap T|}{|T|}, \qquad
+\cos(P, T) = \frac{|P \cap T|}{\sqrt{|P| \, |T|}} = \sqrt{\text{precision} \times \text{recall}}
+$$
+
+- **Cosine** is the geometric mean of precision and recall. A gets 0.077 and B
+  0.212.
+- The **F1 score** is the harmonic mean
+  $$\frac{2 \cdot \text{precision} \cdot \text{recall}}{\text{precision} + \text{recall}}$$.
+  In sets it is $$2|P \cap T| / (|P| + |T|)$$. A gets 0.020 and B 0.200.
+- **Jaccard** is $$|P \cap T| / |P \cup T|$$. A gets 0.010 and B 0.111. Since
+  $$J = F_1 / (2 - F_1)$$, Jaccard and F1 always pick the same side.
+
+All three measures that look at both pick B. Treat H from the previous section
+as the prediction and A's list as the answer, and H has recall 3/4 and, at 20
+movies, precision 3/20. The heavy viewer wins on recall and loses on precision.
+
+Recommenders are evaluated with the same measures. The share of 10 recommended
+movies the user actually watched is precision@10, and the share of the movies
+the user watched that made the top 10 is recall@10.
+
+<PrecisionRecallDemo />
 
 ## Similarity as a number: cosine similarity \{#cosine}
 
@@ -1183,4 +1229,4 @@ The slides and this note are versioned together. The current version is
 | --- | --- | --- |
 | v1 | 2026-10-28 | First release |
 | v2 | 2026-11-04 | Added eight demos (overlap of liked movies, cosine table, subtracting a value, weighted-mean balance, two prediction formulas, item similarity table, a matrix going empty, profile lab). Existing demos now carry the movie table and the scores being mixed, so there is no need to page back |
-| v3 | 2026-12-04 | Replaced the movies with 2024–2026 releases. Changed what C likes in the overlap example so it no longer contradicts the rating matrix. Added six demos (overlap count vs. ratio, movies watched together, fake ratings, filter bubble, switching hybrid, matrix factorization). Added two reference sections: the Netflix Prize (matrix factorization, ratings and privacy, then and now) and RAG told with movies (the four steps of RAG, text-chunk retrieval, and vector search demos) |
+| v3 | 2026-12-04 | Replaced the movies with 2024–2026 releases. Changed what C likes in the overlap example so it no longer contradicts the rating matrix. Added seven demos (overlap count vs. ratio, precision and recall, movies watched together, fake ratings, filter bubble, switching hybrid, matrix factorization). Added two reference sections: the Netflix Prize (matrix factorization, ratings and privacy, then and now) and RAG told with movies (the four steps of RAG, text-chunk retrieval, and vector search demos) |

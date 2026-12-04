@@ -1,0 +1,368 @@
+---
+// 출제 예상 문제집 두 권으로 정밀도와 재현율을 보는 데모.
+//
+// 실제로 출제된 문제는 T = 500문제로 둔다(가상). 문제집마다 예상한 문제 수 |P|와 그중 실제로
+// 나온 적중 수 |P ∩ T|를 슬라이더로 고른다.
+//   정밀도  |P ∩ T| / |P|
+//   재현율  |P ∩ T| / |T|
+//   코사인  |P ∩ T| / √(|P| |T|) = √(정밀도 × 재현율)       (기하평균)
+//   F1      2 |P ∩ T| / (|P| + |T|) = 2PR / (P + R)        (조화평균)
+//   자카드  |P ∩ T| / (|P| + |T| − |P ∩ T|)
+// 기본값은 A 30,000/300, B 1,000/150이다. A는 재현율(0.6 대 0.3)만 앞서고, 정밀도(0.01 대 0.15)와
+// 둘을 함께 보는 세 잣대(코사인 0.077 대 0.212, F1 0.020 대 0.200, 자카드 0.010 대 0.111)는
+// 모두 B가 앞선다. F1과 자카드는 J = F1 / (2 − F1)이라 늘 같은 쪽을 고른다.
+import { defaultLang } from 'stack-site-builder/i18n/ui';
+import DpKit from './DpKit.astro';
+
+interface Props {
+  slide?: boolean;
+}
+const { slide = false } = Astro.props;
+const id = `pr-${Math.random().toString(36).slice(2, 9)}`;
+
+const STRINGS: Record<string, Record<string, string>> = {
+  ko: {
+    title: '출제 예상 문제집',
+    ex: '예시',
+    all: '다 넣기',
+    one: '확실한 것만',
+    exam: '가상의 시험 · 실제로 출제된 문제 {t}문제',
+    book: '{b} 문제집',
+    pred: '예상',
+    hit: '적중',
+    q: '{n}문제',
+    measure: '잣대',
+    formula: '식',
+    n_prec: '정밀도',
+    n_rec: '재현율',
+    n_cos: '코사인',
+    n_f1: 'F1',
+    n_jac: '자카드',
+    f_prec: '적중 ÷ 예상',
+    f_rec: '적중 ÷ 출제',
+    f_cos: '√(정밀도 × 재현율) · 기하평균',
+    f_f1: '2 × 적중 ÷ (예상 + 출제) · 조화평균',
+    f_jac: '적중 ÷ (예상 + 출제 − 적중)',
+    tie: '동점',
+    l_pr_same: '정밀도와 재현율 모두 {p}(이/가) 앞섭니다.',
+    l_pr: '정밀도는 {p}, 재현율은 {r}(이/가) 앞섭니다.',
+    l_mix_same: '둘을 함께 보는 코사인·F1·자카드는 모두 {c}(이/가) 앞섭니다.',
+    l_mix: '코사인은 {c}, F1과 자카드는 {f}(이/가) 앞섭니다.',
+    l_all: '{b}처럼 나올 만한 문제를 다 넣으면 재현율은 1이지만 정밀도는 {p}입니다.',
+    l_one: '{b}(은/는) 예상한 문제를 다 맞혔지만 출제된 {t}문제 중 {h}문제만 다룹니다.',
+    l_gen: '재현율만 보면 많이 넣을수록, 정밀도만 보면 적게 넣을수록 유리합니다.',
+  },
+  en: {
+    title: 'Predicted exam questions',
+    ex: 'example',
+    all: 'include everything',
+    one: 'only sure bets',
+    exam: 'A made-up exam · {t} questions actually set',
+    book: 'Book {b}',
+    pred: 'predicted',
+    hit: 'hits',
+    q: '{n}',
+    measure: 'measure',
+    formula: 'formula',
+    n_prec: 'precision',
+    n_rec: 'recall',
+    n_cos: 'cosine',
+    n_f1: 'F1',
+    n_jac: 'Jaccard',
+    f_prec: 'hits ÷ predicted',
+    f_rec: 'hits ÷ on the exam',
+    f_cos: '√(precision × recall) · geometric mean',
+    f_f1: '2 × hits ÷ (predicted + on exam) · harmonic mean',
+    f_jac: 'hits ÷ (predicted + on exam − hits)',
+    tie: 'a tie',
+    l_pr_same: '{p} leads on both precision and recall.',
+    l_pr: '{p} leads on precision, {r} on recall.',
+    l_mix_same: 'Cosine, F1, and Jaccard, which look at both, all favor {c}.',
+    l_mix: 'Cosine favors {c}, while F1 and Jaccard favor {f}.',
+    l_all: 'Including every likely question, as {b} does, gives recall 1 but precision {p}.',
+    l_one: '{b} got every prediction right but covers only {h} of the {t} questions set.',
+    l_gen: 'Recall rewards predicting more, precision rewards predicting less.',
+  },
+  zh: {
+    title: '押题集',
+    ex: '示例',
+    all: '全部押上',
+    one: '只押有把握的',
+    exam: '虚构的考试 · 实际出的题 {t} 道',
+    book: '{b} 押题集',
+    pred: '押题',
+    hit: '命中',
+    q: '{n} 道',
+    measure: '指标',
+    formula: '公式',
+    n_prec: '精确率',
+    n_rec: '召回率',
+    n_cos: '余弦',
+    n_f1: 'F1',
+    n_jac: 'Jaccard',
+    f_prec: '命中 ÷ 押题',
+    f_rec: '命中 ÷ 考题',
+    f_cos: '√(精确率 × 召回率) · 几何平均',
+    f_f1: '2 × 命中 ÷ (押题 + 考题) · 调和平均',
+    f_jac: '命中 ÷ (押题 + 考题 − 命中)',
+    tie: '持平',
+    l_pr_same: '精确率和召回率都是 {p} 领先。',
+    l_pr: '精确率 {p} 领先，召回率 {r} 领先。',
+    l_mix_same: '同时看两者的余弦、F1、Jaccard 都是 {c} 领先。',
+    l_mix: '余弦 {c} 领先，F1 和 Jaccard {f} 领先。',
+    l_all: '像 {b} 这样把可能出的题全部押上，召回率是 1，精确率却只有 {p}。',
+    l_one: '{b} 押的题全中了，但只覆盖实际 {t} 道考题中的 {h} 道。',
+    l_gen: '只看召回率，押得越多越有利；只看精确率，押得越少越有利。',
+  },
+};
+const lang = Astro.currentLocale ?? defaultLang;
+const t = STRINGS[lang] ?? STRINGS.ko;
+const loc = lang === 'ko' ? 'ko-KR' : lang === 'zh' ? 'zh-CN' : 'en-US';
+const data = {
+  T: 500,
+  loc,
+  steps: [1, 2, 5, 10, 20, 50, 100, 150, 200, 300, 500, 700, 1000, 1500, 2000, 3000, 5000, 7000, 10000, 15000, 20000, 30000, 50000, 70000, 100000],
+  presets: {
+    ex: { A: [30000, 300], B: [1000, 150] },
+    all: { A: [100000, 500], B: [1000, 150] },
+    one: { A: [10, 10], B: [1000, 150] },
+  },
+};
+const books = ['A', 'B'];
+---
+
+<DpKit id={id} cls="aas-prec-rec" title={t.title} strings={t} slide={slide} size={2.6}>
+  <Fragment slot="controls">
+    <button type="button" class="dx-tab is-on" data-dx-tab="p" data-dx-val="ex">{t.ex}</button>
+    <button type="button" class="dx-tab" data-dx-tab="p" data-dx-val="all">{t.all}</button>
+    <button type="button" class="dx-tab" data-dx-tab="p" data-dx-val="one">{t.one}</button>
+  </Fragment>
+  <div class="pr-exam" data-dx="exam" data-pr={JSON.stringify(data)}></div>
+  <div class="pr-books">
+    {
+      books.map((b) => (
+        <div class="pr-book">
+          <span class="pr-name">{t.book.replace('{b}', b)}</span>
+          <label class="pr-slider">
+            <span class="dx-lab">{t.pred}</span>
+            <input type="range" min="0" max={data.steps.length - 1} step="1" data-dx={`pred-${b}`} aria-label={`${t.book.replace('{b}', b)} ${t.pred}`} />
+            <b data-dx={`predv-${b}`} />
+          </label>
+          <label class="pr-slider">
+            <span class="dx-lab">{t.hit}</span>
+            <input type="range" min="0" max="500" step="1" data-dx={`hit-${b}`} aria-label={`${t.book.replace('{b}', b)} ${t.hit}`} />
+            <b data-dx={`hitv-${b}`} />
+          </label>
+        </div>
+      ))
+    }
+  </div>
+  <div class="pr-table" data-dx="table"></div>
+</DpKit>
+
+<script is:inline define:vars={{ id }}>
+  (() => {
+    const K = aasDp;
+    const { S, get, note, tabs } = K.root(id);
+    const D = JSON.parse(get('exam').dataset.pr);
+    const T = D.T;
+    const num = (n) => n.toLocaleString(D.loc);
+    const books = ['A', 'B'];
+    const st = {};
+    const name = (b) => K.fill(S.book, { b });
+    const setOn = tabs('p', (v) => load(v));
+    function load(v) {
+      for (const b of books) {
+        const [p, h] = D.presets[v][b];
+        st[b] = { p, h };
+        get(`pred-${b}`).value = String(D.steps.indexOf(p));
+      }
+      draw();
+    }
+    const measures = ['prec', 'rec', 'cos', 'f1', 'jac'];
+    const calc = ({ p, h }) => {
+      const prec = p ? h / p : 0;
+      const rec = h / T;
+      return {
+        prec: [prec, `${num(h)} / ${num(p)}`],
+        rec: [rec, `${num(h)} / ${num(T)}`],
+        cos: [Math.sqrt(prec * rec), `√(${prec.toFixed(3)} × ${rec.toFixed(3)})`],
+        f1: [(2 * h) / (p + T), `${num(2 * h)} / ${num(p + T)}`],
+        jac: [h / (p + T - h), `${num(h)} / ${num(p + T - h)}`],
+      };
+    };
+    const win = (va, vb) => (Math.abs(va - vb) < 1e-12 ? null : va > vb ? 'A' : 'B');
+    function draw() {
+      get('exam').textContent = K.fill(S.exam, { t: num(T) });
+      for (const b of books) {
+        const hr = get(`hit-${b}`);
+        const max = Math.min(st[b].p, T);
+        hr.max = String(max);
+        st[b].h = Math.min(st[b].h, max);
+        hr.value = String(st[b].h);
+        get(`predv-${b}`).textContent = K.fill(S.q, { n: num(st[b].p) });
+        get(`hitv-${b}`).textContent = K.fill(S.q, { n: num(st[b].h) });
+      }
+      const v = { A: calc(st.A), B: calc(st.B) };
+      const W = Object.fromEntries(measures.map((m) => [m, win(v.A[m][0], v.B[m][0])]));
+      const cells = [
+        K.el('span', { cls: 'pr-h' }, S.measure),
+        K.el('span', { cls: 'pr-h' }, S.formula),
+        ...books.map((b) => K.el('span', { cls: 'pr-h' }, name(b))),
+      ];
+      for (const m of measures) {
+        cells.push(
+          K.el('span', { cls: 'pr-m' }, S[`n_${m}`]),
+          K.el('span', { cls: 'pr-f' }, S[`f_${m}`]),
+          ...books.map((b) =>
+            K.el(
+              'span',
+              { cls: `pr-cell${W[m] === b ? ' is-top' : ''}` },
+              K.el('span', { cls: 'pr-bar' }, K.el('i', { style: `width:${v[b][m][0] * 100}%` })),
+              K.el('b', {}, v[b][m][0].toFixed(3)),
+              K.el('small', { cls: 'dx-mono' }, v[b][m][1]),
+            ),
+          ),
+        );
+      }
+      get('table').replaceChildren(...cells);
+      const who = (w) => (w ? name(w) : S.tie);
+      const l1 = W.prec === W.rec ? K.fill(S.l_pr_same, { p: who(W.prec) }) : K.fill(S.l_pr, { p: who(W.prec), r: who(W.rec) });
+      const l2 = W.cos === W.f1 ? K.fill(S.l_mix_same, { c: who(W.cos) }) : K.fill(S.l_mix, { c: who(W.cos), f: who(W.f1) });
+      const full = books.find((b) => st[b].h === T);
+      const sure = books.find((b) => st[b].p > 0 && st[b].h === st[b].p);
+      const l3 = full
+        ? K.fill(S.l_all, { b: name(full), p: v[full].prec[0].toFixed(3) })
+        : sure
+          ? K.fill(S.l_one, { b: name(sure), t: num(T), h: num(st[sure].h) })
+          : S.l_gen;
+      K.lines(note, l1, l2, l3);
+    }
+    for (const b of books) {
+      get(`pred-${b}`).addEventListener('input', (e) => {
+        st[b].p = D.steps[Number(e.target.value)];
+        setOn('');
+        draw();
+      });
+      get(`hit-${b}`).addEventListener('input', (e) => {
+        st[b].h = Number(e.target.value);
+        setOn('');
+        draw();
+      });
+    }
+    load('ex');
+  })();
+</script>
+
+<style is:global>
+  .aas-prec-rec .pr-exam {
+    font-size: 0.75em;
+    color: var(--aas-muted);
+    margin: 0 0 0.4em;
+  }
+  .aas-prec-rec .pr-books {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5em 1.5em;
+    margin: 0 0 0.7em;
+  }
+  .aas-prec-rec .pr-book {
+    display: grid;
+    grid-template-columns: auto max-content minmax(6em, 10em) auto;
+    gap: 0.1em 0.8em;
+    align-items: center;
+  }
+  .aas-prec-rec .pr-name {
+    grid-row: span 2;
+    font-weight: 700;
+    color: var(--aas-role-focus);
+    white-space: nowrap;
+  }
+  .aas-prec-rec .pr-slider {
+    display: contents;
+  }
+  .aas-prec-rec .pr-slider input {
+    width: 100%;
+    accent-color: var(--aas-accent);
+  }
+  .aas-prec-rec .pr-slider b {
+    min-width: 6.5em;
+    text-align: right;
+    font-family: var(--aas-mono, monospace);
+    font-size: 0.9em;
+    white-space: nowrap;
+  }
+  .aas-prec-rec .pr-table {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 16em) minmax(0, 16em);
+    gap: 0.3em 0.9em;
+    align-items: center;
+  }
+  .aas-prec-rec .pr-h {
+    font-size: 0.7em;
+    font-weight: 700;
+    color: var(--aas-muted);
+    border-bottom: 1px solid var(--dx-line);
+    padding-bottom: 0.15em;
+  }
+  .aas-prec-rec .pr-m {
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .aas-prec-rec .pr-f {
+    font-size: 0.72em;
+    color: var(--aas-muted);
+  }
+  .aas-prec-rec .pr-cell {
+    display: grid;
+    grid-template-columns: minmax(2em, 1fr) 3.2em 7.8em;
+    gap: 0 0.5em;
+    align-items: center;
+  }
+  .aas-prec-rec .pr-cell b {
+    text-align: right;
+    font-family: var(--aas-mono, monospace);
+  }
+  .aas-prec-rec .pr-cell small {
+    font-size: 0.66em;
+    white-space: nowrap;
+    color: var(--aas-muted);
+  }
+  .aas-prec-rec .pr-cell.is-top b {
+    color: var(--aas-role-eval);
+  }
+  .aas-prec-rec .pr-bar {
+    display: block;
+    height: 0.75em;
+    border-radius: 0.3em;
+    background: var(--dx-soft);
+    border: 1px solid var(--dx-line);
+    overflow: hidden;
+  }
+  .aas-prec-rec .pr-bar i {
+    display: block;
+    height: 100%;
+    background: var(--aas-role-model);
+  }
+  .aas-prec-rec .pr-cell.is-top .pr-bar i {
+    background: var(--aas-role-eval);
+  }
+  @media (max-width: 640px) {
+    .aas-prec-rec .pr-table {
+      grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+    }
+    .aas-prec-rec .pr-table > .pr-f,
+    .aas-prec-rec .pr-table > .pr-h:nth-child(2) {
+      display: none;
+    }
+    .aas-prec-rec .pr-cell {
+      grid-template-columns: 1fr auto;
+    }
+    .aas-prec-rec .pr-cell .pr-bar {
+      grid-column: 1 / -1;
+    }
+    .aas-prec-rec .pr-cell small {
+      grid-column: 1 / -1;
+    }
+  }
+</style>
