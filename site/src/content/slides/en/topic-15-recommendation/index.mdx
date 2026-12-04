@@ -1,7 +1,7 @@
 ---
 title: "Topic 15. Recommender Systems (bonus)"
-description: "Collaborative filtering (user-based and item-based) that fills the blanks of a rating matrix, content-based filtering that picks by item features, where each falls short, and hybrids. Bonus material, outside the exam scope"
-date: "Topic 15 · v2"
+description: "Collaborative filtering (user-based and item-based) that fills the blanks of a rating matrix, content-based filtering that picks by item features, where each falls short, hybrids, and RAG told with movies plus vector search. Bonus material, outside the exam scope"
+date: "Topic 15 · v3"
 order: 15
 transition: none
 toc_level: 4
@@ -23,6 +23,16 @@ import MeanCenterDemo from '@components/MeanCenterDemo.astro';
 import ItemTableDemo from '@components/ItemTableDemo.astro';
 import SparsityDemo from '@components/SparsityDemo.astro';
 import ProfileLabDemo from '@components/ProfileLabDemo.astro';
+import OverlapRatioDemo from '@components/OverlapRatioDemo.astro';
+import PrecisionRecallDemo from '@components/PrecisionRecallDemo.astro';
+import CoWatchDemo from '@components/CoWatchDemo.astro';
+import ShillingDemo from '@components/ShillingDemo.astro';
+import FilterBubbleDemo from '@components/FilterBubbleDemo.astro';
+import SwitchHybridDemo from '@components/SwitchHybridDemo.astro';
+import MatrixFactorDemo from '@components/MatrixFactorDemo.astro';
+import EmbedRagDemo from '@components/EmbedRagDemo.astro';
+import RagDemo from '@components/RagDemo.astro';
+import VectorSearchDemo from '@components/VectorSearchDemo.astro';
 
 {/* Slide-writing rules follow the "slide rules" in docs/writing-rules.md.
     Numbers match the practice code (topic-15-recommendation) exactly. */}
@@ -77,10 +87,71 @@ Recommending means **predicting the blanks and showing the highest first**.
 
 <Slide>
 
-#### What if we recommend *12.12: The Day* to user A?
+#### What if we recommend *Harbin* to user A?
 ::sub[Movies liked by others who liked the movies I liked]
 
 <OverlapDemo slide />
+
+</Slide>
+
+<Slide>
+
+### Try it: the heavy viewer wins
+::sub[H likes everything · divide the overlap by list length and C leads again]
+
+<OverlapRatioDemo slide />
+
+</Slide>
+
+<Slide>
+
+### Precision and recall
+::sub[Through books of predicted exam questions]
+
+A made-up story. Say the national college entrance exam (CSAT) this year set 500 questions in total.
+
+| | predicted | hits | precision<br/>hits ÷ predicted | recall<br/>hits ÷ on exam |
+|---|--:|--:|--:|--:|
+| **Book A** | 30,000 | 300 | 1% | **60%** |
+| **Book B** | 1,000 | 150 | **15%** | 30% |
+
+<br/>
+
+- **Precision**: the share of what you predicted that was right
+- **Recall**: the share of what should be found that you predicted
+- Predicting more raises recall and lowers precision. Predict everything and recall is 100%.
+
+</Slide>
+
+<Slide>
+
+#### The same formulas as Jaccard and cosine
+::sub[Let P be the predicted questions and T the questions on the exam]
+
+$$
+\text{precision} = \frac{|P \cap T|}{|P|}, \qquad
+\text{recall} = \frac{|P \cap T|}{|T|}
+$$
+
+$$
+\cos(P, T) = \frac{|P \cap T|}{\sqrt{|P| \, |T|}} = \sqrt{\text{precision} \times \text{recall}}, \qquad
+F_1 = \frac{2 \cdot \text{precision} \cdot \text{recall}}{\text{precision} + \text{recall}}
+$$
+
+<br/>
+
+- Cosine is their **geometric mean**, F1 their **harmonic mean**. Both need both to be high.
+- H earlier has recall 3/4 (A's movies matched) but precision 3/20 (H's own list that matched).
+- Recommenders are evaluated this way too. The share of 10 recommended movies actually watched is precision@10.
+
+</Slide>
+
+<Slide>
+
+### Try it: predicted exam questions
+::sub[Change the predicted and hit counts · on recall alone, predicting more wins]
+
+<PrecisionRecallDemo slide />
 
 </Slide>
 
@@ -136,7 +207,7 @@ $$
 <Slide>
 
 #### 5 users, 6 movies
-::sub[A's M3 and M6 are blank. A rates action high and Elemental low]
+::sub[A's M3 and M6 are blank. A rates action high and Inside Out 2 low]
 
 <div class="aas-split">
 <div>
@@ -152,12 +223,12 @@ $$
 </div>
 <div>
 
-- **M1** The Roundup: No Way Out
-- **M2** Top Gun: Maverick
-- **M3** Avatar: The Way of Water
-- **M4** Spider-Man: No Way Home
-- **M5** Elemental
-- **M6** 12.12: The Day
+- **M1** The Roundup: Punishment
+- **M2** F1 The Movie
+- **M3** Avatar: Fire and Ash
+- **M4** Spider-Man: Brand New Day
+- **M5** Inside Out 2
+- **M6** The King's Warden
 
 </div>
 </div>
@@ -285,7 +356,7 @@ predict A (k = 3, similarity > 0)
   pearson: neighbors C B    M3 = 4.464  M6 = 1.536
 ```
 
-Both rate M3 high. The difference is M6 (*12.12: The Day*).  
+Both rate M3 high. The difference is M6 (*The King's Warden*).  
 For A, who rates dramas low, Pearson's **1.536** is the plausible one.
 
 </Slide>
@@ -331,6 +402,15 @@ The practice code uses the plain weighted average. This formula is left as an ex
 ::sub[Raise C's scale · the simple weighted mean follows, the mean-centered one stays]
 
 <MeanCenterDemo slide />
+
+</Slide>
+
+<Slide>
+
+### Try it: counting movies watched together
+::sub[The starting point of item-based filtering · a movie everyone saw almost always wins by count]
+
+<CoWatchDemo slide />
 
 </Slide>
 
@@ -418,6 +498,29 @@ item-based: movies A rated, by cosine to the blank (k = 2)
 
 </Slide>
 
+<Slide>
+
+#### Weakness 3. Fake ratings
+::sub[Shilling attack · anyone can leave a rating, and that is the weakness]
+
+- **Collaborative filtering trusts ratings as they are.**
+  - It does not ask who left a rating or why.
+- **A fake account that rates exactly like the target becomes a neighbor.**
+  - Then a high score on the movie to push drags the prediction up.
+  - A low score on a rival movie makes it work even better.
+- **Real services filter out brand-new accounts and clusters of identical ratings.**
+
+</Slide>
+
+<Slide>
+
+### Try it: two fake accounts
+::sub[Pearson, k = 3 · with "push M3 down" on, two fakes change the top pick]
+
+<ShillingDemo slide />
+
+</Slide>
+
 <Slide class="center">
 
 ## Example 2. Content-based filtering
@@ -459,13 +562,13 @@ item-based: movies A rated, by cosine to the blank (k = 2)
 
 | movie | action | comedy | drama | sci-fi | A's rating | weight |
 | --- | --- | --- | --- | --- | --- | --- |
-| M1 The Roundup: No Way Out | 1 | 1 | 0 | 0 | 5 | +2 |
-| M2 Top Gun: Maverick | 1 | 0 | 1 | 0 | 5 | +2 |
-| M3 Avatar: The Way of Water | 1 | 0 | 0 | 1 | | |
-| M4 Spider-Man: No Way Home | 1 | 0 | 0 | 1 | 4 | +1 |
-| M5 Elemental | 0 | 1 | 1 | 0 | 2 | -1 |
-| M6 12.12: The Day | 0 | 0 | 1 | 0 | | |
-| M7 the new Avengers | 1 | 1 | 0 | 1 | | |
+| M1 The Roundup: Punishment | 1 | 1 | 0 | 0 | 5 | +2 |
+| M2 F1 The Movie | 1 | 0 | 1 | 0 | 5 | +2 |
+| M3 Avatar: Fire and Ash | 1 | 0 | 0 | 1 | | |
+| M4 Spider-Man: Brand New Day | 1 | 0 | 0 | 1 | 4 | +1 |
+| M5 Inside Out 2 | 0 | 1 | 1 | 0 | 2 | -1 |
+| M6 The King's Warden | 0 | 0 | 1 | 0 | | |
+| M7 Avengers: Doomsday | 1 | 1 | 0 | 1 | | |
 
 </Slide>
 
@@ -525,6 +628,15 @@ score = cosine(profile, genres), movies A has not rated
 
 <Slide>
 
+### Try it: only ever more of the same
+::sub[One movie a week, and A's rating updates the profile · mixing in exploration reveals a hidden taste]
+
+<FilterBubbleDemo slide />
+
+</Slide>
+
+<Slide>
+
 ### Try it: what content-based filtering solves
 ::sub[The same demo with content scores added · the new movie is solved, the new user is not]
 
@@ -566,7 +678,7 @@ score = cosine(profile, genres), movies A has not rated
 <Slide class="compact">
 
 #### Mixing the two results with a weight
-::sub[Collaborative scores are predicted ratings divided by 5, on a 0–1 scale]
+::sub[Collaborative scores are predicted ratings (1–5) divided by 5, to match the size of content scores]
 
 $$
 \text{score}_i = \alpha \cdot \text{cf}_i + (1 - \alpha) \cdot \text{content}_i
@@ -585,6 +697,15 @@ hybrid = 0.5 * collaborative + 0.5 * content
 
 </Slide>
 
+<Slide>
+
+### Try it: from newcomer to regular
+::sub[Suppose A just signed up · no ratings, popularity; no neighbors, content; neighbors, a mix]
+
+<SwitchHybridDemo slide />
+
+</Slide>
+
 <Slide class="compact">
 
 #### Try it now
@@ -596,11 +717,173 @@ Open a file and press the **▶ button** at the top right of the editor.
 1. **Lower user-based `k` to 2.**
    - Cosine also picks only B and C, and the M6 prediction drops to 1.495.
 2. **Switch the prediction to the mean-centered formula.**
-   - The harsh rater C's ratings get translated onto A's scale.
+   - C's harsh ratings get translated onto A's scale.
 3. **Set all of A's ratings to 0.**
    - Both approaches predict 0. That is the cold start for a new user.
-4. **Set the hybrid's `alpha` to 1.0 and to 0.0.**
-   - Even at 1.0, M7 has no collaborative score and keeps its content score.
+4. **Set the hybrid's `alpha` to 1.0 and to 0.0.** M7 stays even at 1.0.
+
+</Slide>
+
+<Slide class="center">
+
+## Reference. The Netflix Prize
+::sub[Netflix Prize · a million dollars for cutting prediction error by 10%]
+
+</Slide>
+
+<Slide>
+
+#### Hidden factors instead of neighbors
+::sub[Matrix factorization · a key ingredient of the winning team]
+
+- **In 2006 Netflix released about 100 million ratings.**
+  - It offered a million dollars to the team that cut its system's error by 10%, and in 2009 someone won.
+- **Every user and every movie becomes a vector of a few numbers.**
+  - Fit them, using only known cells, so that a rating is the dot product of two vectors.
+
+$$
+\hat{r}_{u,i} = p_u \cdot q_i
+$$
+
+- Nobody tells the factors what they mean. They separate on their own from the ratings.
+
+</Slide>
+
+<Slide>
+
+### Try it: filling the blanks with two factors
+::sub[Adjust the vectors using only known cells · with two factors, action and drama split into two axes]
+
+<MatrixFactorDemo slide />
+
+</Slide>
+
+<Slide>
+
+#### Ratings are personal data too
+::sub[A lesson from the contest data]
+
+- **The contest data was released with names removed.**
+- **In 2008 researchers matched it against ratings on a public movie site and re-identified some users.**
+  - A few ratings with dates are enough to narrow it down to almost one person.
+  - What someone watched can reveal even political views or sexual orientation.
+- **After a lawsuit, Netflix canceled the second contest in 2010.**
+
+</Slide>
+
+<Slide>
+
+#### Then and now
+::sub[What recommendation contests compete on has changed]
+
+| | Then: the Netflix Prize (2006–2009) | Now: recent contests (2022–2025) |
+| --- | --- | --- |
+| Data | Star ratings 1–5, about 100 million | Click, cart, and purchase logs |
+| Task | Predict the blank ratings | Rank the next product or article chosen |
+| Method | Matrix factorization | Retrieve candidates (co-watched, embeddings) → rank |
+| Evaluation | Accuracy (RMSE) | Accuracy + novelty and diversity |
+
+- **OTTO (Kaggle, 2022–2023)**: predict the next clicks, carts, and orders from shopping sessions.
+  - Many teams drew candidates from a "viewed together" table and re-ranked them with another model.
+- **RecSys Challenge 2025 (Synerise)**: submit an embedding for every user.
+  - Novelty and diversity make up 0.2 of the score.
+
+</Slide>
+
+<Slide class="center">
+
+## Reference. RAG, told with movies
+::sub[RAG works on text · here we explain it with movies instead, to make it easier to follow]
+
+</Slide>
+
+<Slide>
+
+#### Rating vectors and embeddings differ in length
+::sub[Are the scores given by people, or by an AI model?]
+
+| | Rating vector | Embedding |
+| --- | --- | --- |
+| Who gives the scores | Users' ratings | An AI model (embedding model) |
+| What sets the length | The data: users for a movie vector, movies for a user vector | The model: 3072 for `gemini-embedding-001` |
+| When users or movies grow | Vectors get longer, recompute the table | Same length, embed only the new movies |
+| A new movie nobody has seen | No vector | Ready as soon as it has a synopsis |
+
+- The genre vector is a tiny embedding of fixed length 4. When a model gives the scores instead of people, it is an embedding model.
+
+</Slide>
+
+<Slide>
+
+#### The four steps of RAG
+::sub[Retrieval-Augmented Generation · written with movies]
+
+1. **Index (once)**: run every movie through the embedding model and store its scores.
+2. **Query**: when a query movie comes in, compute its scores with the same model.
+3. **Search**: take the cosine with every stored vector and pick the top k movies.
+4. **Generate**: send the picked movies with the question to the LLM and let it answer.
+
+- **Computing the scores is itself an AI model.**
+  - Indexing and querying must use the same model so the vectors share the same axes.
+
+</Slide>
+
+<Slide>
+
+### Step by step: RAG, told with movies
+::sub[The model is a toy that adds tag scores · a real model reads whole sentences and returns 3072 numbers]
+
+<EmbedRagDemo slide />
+
+</Slide>
+
+<Slide>
+
+#### In real RAG
+::sub[Swap the movies for text]
+
+| RAG with movies | Real RAG |
+| --- | --- |
+| Movie | Chunk of a document (a few paragraphs) |
+| Tags in the synopsis | Whole sentences |
+| 6 scores, axes you can read | 768 to 3072 numbers, axes you cannot read |
+| Query movie | The user's question |
+| Attach the synopses found | Attach the chunks found |
+
+- An LLM does not know what happened after training, or our course material. The chunks found fill that gap.
+- An agent keeps this search as a tool and calls it when it decides it needs to.
+
+</Slide>
+
+<Slide>
+
+### Try it: searching chunks of text
+::sub[Eight chunks of this course · the 9 scores were set by hand instead of by a model]
+
+<RagDemo slide />
+
+</Slide>
+
+<Slide>
+
+#### A million chunks
+::sub[Vector search is an algorithm problem too]
+
+- **Comparing every chunk for each question costs $$O(n \cdot d)$$.**
+  - A heap of size k picks the top k in $$O(n \log k)$$.
+  - With $$n$$ = one million and $$d$$ = 1,000, that is a billion multiplications.
+- **Approximate nearest neighbor (ANN) search misses a few answers but is far faster.**
+  - IVF: split into buckets in advance and look only in the nearest buckets.
+  - HNSW: walk a graph of linked neighbors toward the query.
+
+</Slide>
+
+<Slide>
+
+### Try it: search only the nearest buckets
+::sub[Click the picture to move the query · near a bucket border, true neighbors get missed]
+
+<VectorSearchDemo slide />
 
 </Slide>
 
@@ -608,8 +891,7 @@ Open a file and press the **▶ button** at the top right of the editor.
 
 ## What to keep
 
-1. **Recommending is predicting the blanks of a rating matrix.**
-   - Show the highest predictions first.
+1. **Recommending is predicting the blanks of a rating matrix and showing the highest first.**
 2. **Collaborative filtering looks only at other people's ratings.**
    - User-based uses similar people, item-based similar items.
 3. **With all-positive ratings, cosine is fooled.**
@@ -617,5 +899,7 @@ Open a file and press the **▶ button** at the top right of the editor.
 4. **Content-based filtering compares item features with a profile.**
    - It handles new items but not new users.
 5. **Hybrids mix the two scores to fill the gaps.**
+6. **Recommendations change people, and people can fool them.**
+7. **RAG finds nearby material with fixed-length vectors scored by a model, and attaches it for the LLM.**
 
 </Slide>

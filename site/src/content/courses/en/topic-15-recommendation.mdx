@@ -1,6 +1,6 @@
 ---
 title: "Topic 15. Recommender Systems (bonus)"
-description: "Collaborative filtering (user-based and item-based) that fills the blanks of a rating matrix, content-based filtering that picks by item features, where each falls short, and hybrids. Bonus material, outside the exam scope"
+description: "Collaborative filtering (user-based and item-based) that fills the blanks of a rating matrix, content-based filtering that picks by item features, where each falls short, hybrids, and RAG told with movies plus vector search. Bonus material, outside the exam scope"
 date: 2026-08-25
 category: applied
 order: "9085"
@@ -24,6 +24,16 @@ import MeanCenterDemo from '@components/MeanCenterDemo.astro';
 import ItemTableDemo from '@components/ItemTableDemo.astro';
 import SparsityDemo from '@components/SparsityDemo.astro';
 import ProfileLabDemo from '@components/ProfileLabDemo.astro';
+import OverlapRatioDemo from '@components/OverlapRatioDemo.astro';
+import PrecisionRecallDemo from '@components/PrecisionRecallDemo.astro';
+import CoWatchDemo from '@components/CoWatchDemo.astro';
+import ShillingDemo from '@components/ShillingDemo.astro';
+import FilterBubbleDemo from '@components/FilterBubbleDemo.astro';
+import SwitchHybridDemo from '@components/SwitchHybridDemo.astro';
+import MatrixFactorDemo from '@components/MatrixFactorDemo.astro';
+import EmbedRagDemo from '@components/EmbedRagDemo.astro';
+import RagDemo from '@components/RagDemo.astro';
+import VectorSearchDemo from '@components/VectorSearchDemo.astro';
 
 > Bonus material that is not in the syllabus. It is not on the exam.  
 > When Netflix picks your next movie or Spotify your next song, the job is
@@ -69,14 +79,14 @@ These are the movies four users liked.
 
 | User A | User B | User C | User D |
 | --- | --- | --- | --- |
-| The Roundup: No Way Out | Elemental | 12.12: The Day | Exit |
-| Top Gun: Maverick | Aladdin | Hansan: Rising Dragon | Parasite |
-| Avatar: The Way of Water | Avatar: The Way of Water | Avatar: The Way of Water | The Roundup |
-| Spider-Man: No Way Home | | Spider-Man: No Way Home | Avengers: Endgame |
+| The Roundup: Punishment | Inside Out 2 | Harbin | KPop Demon Hunters |
+| F1 The Movie | Wicked | Exhuma | Mickey 17 |
+| Dune: Part Two | Dune: Part Two | Dune: Part Two | I, the Executioner |
+| Spider-Man: Brand New Day | | Spider-Man: Brand New Day | Deadpool & Wolverine |
 
-A and C share two movies, *Avatar: The Way of Water* and *Spider-Man: No
-Way Home*. A shares one with B and none with D. So **if we recommend C's
-favorite *12.12: The Day* to A**, won't A probably like it? That is the
+A and C share two movies, *Dune: Part Two* and *Spider-Man: Brand
+New Day*. A shares one with B and none with D. So **if we recommend C's
+favorite *Harbin* to A**, won't A probably like it? That is the
 whole idea of user-based collaborative filtering.
 
 Try it. Use the buttons above to choose who gets the recommendation, and click
@@ -86,13 +96,98 @@ shared movies, and dashed cells are candidates.
 <OverlapDemo />
 
 A shares 2 movies with C, 1 with B and 0 with D. The number beside a candidate is
-the sum of overlaps of the people who like it, so C's *12.12: The Day* and
-*Hansan: Rising Dragon* lead with 2, and B's two movies follow with 1. Pick D
+the sum of overlaps of the people who like it, so C's *Harbin* and
+*Exhuma* lead with 2, and B's two movies follow with 1. Pick D
 and nobody overlaps, so there are no candidates.
+
+### The heavy viewer wins \{#overlap-ratio}
+
+Using the raw overlap count has a problem. Someone who likes lots of movies
+overlaps with everyone. H below likes three of A's movies and plenty of
+others besides. Written as formulas, the three measures are as follows. $$A$$ and $$X$$ are the
+sets of movies the two people like, and $$|A|$$ is how many there are. From left to right: the
+overlap count, Jaccard, and cosine.
+
+$$
+|A \cap X|, \qquad
+J(A, X) = \frac{|A \cap X|}{|A \cup X|}, \qquad
+\cos(A, X) = \frac{|A \cap X|}{\sqrt{|A| \, |X|}}
+$$
+
+Change how many movies H likes with the slider, and pick a measure with the chips or the formula
+cards. Each card shows its value for the current H.
+
+<OverlapRatioDemo />
+
+- **By count**, H always beats C (2) with 3. Then any movie H likes becomes a
+  candidate.
+- **Jaccard similarity** divides the overlap by the number of movies either
+  person likes. It is the share of the combined list that both like, so the
+  more movies H adds, the bigger only the denominator gets. C gets
+  $$2/6 = 0.333$$, and H with 12 movies gets
+  $$3/13 = 0.231$$, so C leads. At 8 movies H ties C with $$3/9$$.
+- **Cosine** behaves similarly. For vectors with 1 for liked and 0 otherwise,
+  cosine is the overlap divided by the square root of the product of the two
+  list lengths. It can be rewritten as
+  $$\sqrt{\frac{|A \cap X|}{|A|} \cdot \frac{|A \cap X|}{|X|}}$$, the geometric
+  mean of the overlap share on A's side and on X's side. H with 20 movies
+  matches 3 of A's 4 movies, but only 3 of H's own 20 overlap, giving
+  $$\sqrt{3/4 \times 3/20} = 0.335$$. Matching well on one side alone does not
+  raise the score. C gets 0.500, H with 12 movies 0.433, and they tie at 9.
+
+Someone who likes everything overlaps with anyone's movies, but only a small
+share of their own list overlaps. That is hard to call shared taste. Dividing
+by length to look at "in what proportion" rather than "how many" is
+exactly what cosine similarity in the next section does.
 
 This approach does not need to know what a movie is. It looks at neither
 genre nor director, only at who liked what. **Needing no domain knowledge**
 is the biggest strength of collaborative filtering.
+
+### Precision and recall \{#precision-recall}
+
+The two shares in the previous section have names. Think of books of predicted
+exam questions for the CSAT, Korea's college entrance exam. This is a made-up
+story: say this year's exam set 500 questions in total. Book A predicted 30,000
+questions and 300 of them were on the exam. Book B predicted 1,000 and 150 were
+on the exam.
+
+- **Precision** is the share of predicted questions that were on the exam. A
+  gets $$300/30000 = 0.01$$ and B gets $$150/1000 = 0.15$$.
+- **Recall** is the share of exam questions that were predicted. A gets
+  $$300/500 = 0.6$$ and B gets $$150/500 = 0.3$$.
+
+On recall alone A is better, but A only hit more by predicting more. Include
+every likely question and recall becomes 1. Include only a few sure bets and
+precision becomes 1 while recall hits bottom. That is why the two are read
+together.
+
+With $$P$$ the set of predicted questions and $$T$$ the set of exam questions,
+the formulas connect directly to the previous section.
+
+$$
+\text{precision} = \frac{|P \cap T|}{|P|}, \qquad
+\text{recall} = \frac{|P \cap T|}{|T|}, \qquad
+\cos(P, T) = \frac{|P \cap T|}{\sqrt{|P| \, |T|}} = \sqrt{\text{precision} \times \text{recall}}
+$$
+
+- **Cosine** is the geometric mean of precision and recall. A gets 0.077 and B
+  0.212.
+- The **F1 score** is the harmonic mean
+  $$\frac{2 \cdot \text{precision} \cdot \text{recall}}{\text{precision} + \text{recall}}$$.
+  In sets it is $$2|P \cap T| / (|P| + |T|)$$. A gets 0.020 and B 0.200.
+- **Jaccard** is $$|P \cap T| / |P \cup T|$$. A gets 0.010 and B 0.111. Since
+  $$J = F_1 / (2 - F_1)$$, Jaccard and F1 always pick the same side.
+
+All three measures that look at both pick B. Treat H from the previous section
+as the prediction and A's list as the answer, and H has recall 3/4 and, at 20
+movies, precision 3/20. The heavy viewer wins on recall and loses on precision.
+
+Recommenders are evaluated with the same measures. The share of 10 recommended
+movies the user actually watched is precision@10, and the share of the movies
+the user watched that made the top 10 is recall@10.
+
+<PrecisionRecallDemo />
 
 ## Similarity as a number: cosine similarity \{#cosine}
 
@@ -189,11 +284,11 @@ what to recommend to A.
 | D | 1 | 2 | 1 | 1 | 4 | 5 |
 | E | 4 | 3 | 4 | 4 | 5 | 5 |
 
-M1 The Roundup: No Way Out · M2 Top Gun: Maverick · M3 Avatar: The Way of
-Water · M4 Spider-Man: No Way Home · M5 Elemental · M6 12.12: The Day
+M1 The Roundup: Punishment · M2 F1 The Movie · M3 Avatar: Fire and
+Ash · M4 Spider-Man: Brand New Day · M5 Inside Out 2 · M6 The King's Warden
 
 A gave high scores to the action movies (M1, M2, M4) and a low score to
-*Elemental* (M5). The procedure has three steps.
+*Inside Out 2* (M5). The procedure has three steps.
 
 1. Measure the **similarity** between A and every other user.
 2. Among users with similarity above 0, pick the $$k$$ largest as
@@ -360,8 +455,8 @@ predict A (k = 3, similarity > 0)
   pearson: neighbors C B    M3 = 4.464  M6 = 1.536
 ```
 
-Both similarities put M3 in the 4s. The difference is M6 (*12.12: The
-Day*). Cosine lets E in and gets **2.542**; Pearson leaves E out and gets
+Both similarities put M3 in the 4s. The difference is M6 (*The King's
+Warden*). Cosine lets E in and gets **2.542**; Pearson leaves E out and gets
 **1.536**. Given that A rates dramas low, Pearson's answer is the more
 plausible one.
 
@@ -419,6 +514,21 @@ A value off the scale, like 5.155, is cut to 5 when used.
 
 ### Item-based \{#item-based}
 
+Item-based filtering starts from a simple question: "What else did the
+people who watched this movie watch?" The dots show what ten viewers watched.
+Click a movie and its viewers turn orange, the cells they also watched turn
+blue, and the count of shared viewers appears on the right.
+
+<CoWatchDemo />
+
+Pick *Spider-Man: Brand New Day* and, by count, *KPop Demon Hunters* wins with
+5. But all ten viewers saw it, so it overlaps a lot with any movie you pick.
+Switch to **cosine** and dividing by both audiences puts *F1 The Movie* first
+at $$4/\sqrt{5 \times 4} = 0.894$$, while *KPop Demon Hunters* drops to
+$$5/\sqrt{5 \times 10} = 0.707$$. Pick *Inside Out 2* and *The King's
+Warden* rises to 0.800. Dividing so that a hit does not take over every
+recommendation is why we compare columns with cosine below.
+
 This time we line up **columns** instead of rows. Compare the M3 column by
 cosine with each column of a movie A has already rated, pick the
 $$k = 2$$ most similar, and average **A's own ratings** of those movies,
@@ -441,7 +551,7 @@ recommend to A (pearson): M3 (4.464)
 - M3 (*Avatar*) is closest to M4 (*Spider-Man*) and M1 (*The Roundup*),
   which got similar scores from the same people. A gave those two 4 and 5,
   so **4.497**.
-- M6 (*12.12: The Day*) is closest to M5 (*Elemental*), and the 2 A gave M5
+- M6 (*The King's Warden*) is closest to M5 (*Inside Out 2*), and the 2 A gave M5
   weighs heavily: **2.811**.
 - We never looked at a genre, yet action grouped with action and drama with
   drama. **The fact that the same people rated them alike** is enough to
@@ -505,24 +615,24 @@ At 95.7% blank, no cell can be predicted.
 With no history, nothing can be done. This is the **cold start** problem,
 and it happens on both sides, people and items.
 
-- **New user**: user E just signed up and has watched only *Exit*. E shares
+- **New user**: user E just signed up and has watched only *KPop Demon Hunters*. E shares
   no movie with anyone, so every similarity is 0, and there are no
   neighbors and no recommendations.
 
 | User A | User B | User C | User E (new) |
 | --- | --- | --- | --- |
-| The Roundup: No Way Out | Elemental | 12.12: The Day | Exit |
-| Top Gun: Maverick | Aladdin | Hansan: Rising Dragon | |
-| Avatar: The Way of Water | Avatar: The Way of Water | Avatar: The Way of Water | |
-| Spider-Man: No Way Home | | Spider-Man: No Way Home | |
+| The Roundup: Punishment | Inside Out 2 | Harbin | KPop Demon Hunters |
+| F1 The Movie | Wicked | Exhuma | |
+| Dune: Part Two | Dune: Part Two | Dune: Part Two | |
+| Spider-Man: Brand New Day | | Spider-Man: Brand New Day | |
 
-- **New item**: a new Avengers movie has just opened. Nobody has seen it,
+- **New item**: *Avengers: Doomsday* has just opened. Nobody has seen it,
   so its column is all blank, and neither user-based nor item-based
   filtering can recommend it to anyone.
 
-Try it on that table. Click movies to add to what E likes. Add just *Avatar: The
-Way of Water* and A, B and C each share 1, so candidates appear; *Spider-Man: No Way
-Home* leads with 2 because both A and C like it. Even if E likes the new Avengers,
+Try it on that table. Click movies to add to what E likes. Add just *Dune: Part
+Two* and A, B and C each share 1, so candidates appear; *Spider-Man: Brand
+New Day* leads with 2 because both A and C like it. Even if E likes *Avengers: Doomsday*,
 nobody else does, so it never becomes a candidate.
 
 <OverlapDemo cold />
@@ -536,6 +646,32 @@ neighbor can appear. M7 gets a prediction only once one of the neighbors
 rates it.
 
 <ColdStartDemo content={false} />
+
+### Fake ratings \{#shilling}
+
+Collaborative filtering trusts ratings as they are. It does not ask who left a
+rating or why. That makes it vulnerable to deliberately planted ratings, which
+is called a **shilling attack**.
+
+The recipe is simple. Create fake accounts that rate exactly like the target
+user. Pearson gives them a similarity of 1, so they become neighbors at once.
+Then give the movie to push a 5. Let us add fake accounts to the matrix from
+Example 1. Each fake gives the four movies A rated the same ratings as A, and
+gives M6 a 5.
+
+<ShillingDemo />
+
+- With one fake, the neighbors are C, the fake and B, and the M6 prediction
+  rises from 1.536 to **2.745**.
+- With two, the neighbors are C and the two fakes, and M6 reaches **4.000**,
+  tied with M3.
+- Turn on **push M3 down** so the fakes give the rival M3 a 1, and two fakes
+  are enough: M3 falls to 2.000 and A is recommended M6 first.
+- From three on, the three neighbor slots are full and nothing changes.
+
+Real services filter out brand-new accounts, ratings that arrive in a burst,
+and clusters of identical ratings. Accepting ratings only from people who
+bought or watched the item also helps.
 
 ## Example 2. Content-based filtering \{#content-based}
 
@@ -568,17 +704,17 @@ A 3 is neutral and adds 0; genres of movies rated high go +, genres of
 movies rated low go -. This is the **user profile**.
 
 Try it on A from Example 1. Add one more genre (sci-fi), and add **M7, which
-nobody has rated yet** because it just opened (the new Avengers).
+nobody has rated yet** because it just opened (*Avengers: Doomsday*).
 
 | movie | action | comedy | drama | sci-fi | A's rating | weight |
 | --- | --- | --- | --- | --- | --- | --- |
-| M1 The Roundup: No Way Out | 1 | 1 | 0 | 0 | 5 | +2 |
-| M2 Top Gun: Maverick | 1 | 0 | 1 | 0 | 5 | +2 |
-| M3 Avatar: The Way of Water | 1 | 0 | 0 | 1 | | |
-| M4 Spider-Man: No Way Home | 1 | 0 | 0 | 1 | 4 | +1 |
-| M5 Elemental | 0 | 1 | 1 | 0 | 2 | -1 |
-| M6 12.12: The Day | 0 | 0 | 1 | 0 | | |
-| M7 the new Avengers | 1 | 1 | 0 | 1 | | |
+| M1 The Roundup: Punishment | 1 | 1 | 0 | 0 | 5 | +2 |
+| M2 F1 The Movie | 1 | 0 | 1 | 0 | 5 | +2 |
+| M3 Avatar: Fire and Ash | 1 | 0 | 0 | 1 | | |
+| M4 Spider-Man: Brand New Day | 1 | 0 | 0 | 1 | 4 | +1 |
+| M5 Inside Out 2 | 0 | 1 | 1 | 0 | 2 | -1 |
+| M6 The King's Warden | 0 | 0 | 1 | 0 | | |
+| M7 Avengers: Doomsday | 1 | 1 | 0 | 1 | | |
 
 The profile builds up in the bottom row, then each unwatched movie gets its
 cosine with the profile on the right.
@@ -586,7 +722,7 @@ cosine with the profile on the right.
 <ContentFilterDemo />
 
 The profile is $$(5, 1, 1, 1)$$. Action dominates. The low score for
-*Elemental* knocked 1 off comedy and drama.
+*Inside Out 2* knocked 1 off comedy and drama.
 
 - Pseudocode
 
@@ -660,7 +796,7 @@ score = cosine(profile, genres), movies A has not rated
   3. M6  0.189
 ```
 
-- **M3 (*Avatar*) is first at 0.802 and M6 (*12.12: The Day*) last at
+- **M3 (*Avatar*) is first at 0.802 and M6 (*The King's Warden*) last at
   0.189.** Without a single rating from anyone else, it reaches the same
   conclusion as Example 1.
 - **The new movie M7 is second at 0.764.** Nobody has rated it, but it has
@@ -677,7 +813,7 @@ and ranking change at once. The baseline chips change the 3 in (rating - 3).
 <ProfileLabDemo />
 
 Baseline 3 matches the practice code. At baseline 0 the profile becomes
-$$(14, 7, 7, 4)$$, *Elemental*'s rating of 2 now adds positively, and the ranking
+$$(14, 7, 7, 4)$$, *Inside Out 2*'s rating of 2 now adds positively, and the ranking
 flips to **M7 0.820, M3 0.723, M6 0.398**. At baseline 4 the profile is
 $$(2, -1, -1, 0)$$ and M6 falls to -0.408. Lower A's M2 (a movie with drama) to 1 and
 drama becomes -3, so M6 is -0.866. Subtracting 3 is a choice to read low ratings as
@@ -698,7 +834,7 @@ dislike.
 - **It recommends only similar things.** Someone who liked action is shown
   only action, so they have fewer chances to meet good movies outside their
   taste. Collaborative filtering can make genre-crossing recommendations,
-  like the *12.12: The Day* that C watched.
+  like *Harbin*, which C watched.
 
 Here is the demo from [cold start](#cold-start) with a row of content scores
 added. Turn on M7 and collaborative filtering cannot predict it, but
@@ -707,6 +843,32 @@ vector, so every content score is 0 too. Give F a rating and a profile
 appears at once.
 
 <ColdStartDemo />
+
+### Only ever more of the same \{#filter-bubble}
+
+"Recommends only similar things" is not a one-time limit. You see a
+recommendation, rate what you watched, and the rebuilt profile makes the next
+recommendation even more similar. This narrowing is called a **filter
+bubble**.
+
+Let us recommend one movie a week for six weeks, starting from A in Example 2.
+The question mark on a dashed card is the rating A would give after watching,
+and the system does not know it. A actually likes drama too, but the first
+four movies barely show it.
+
+<FilterBubbleDemo />
+
+- **Similar only**: Mission: Impossible, Avatar, Dune, Deadpool & Wolverine,
+  I, the Executioner, Harbin. All six contain action and the average is 4.17.
+  Not one drama-only movie appears.
+- **Something unfamiliar every other week**: in even weeks we pick the
+  lowest-scoring movie. In week 4 A meets *The King's Warden* and gives it a 5,
+  and the drama in the profile rises from 1 to 3. In exchange, A gives
+  *Wicked* a 2, and the average dips to 3.83.
+
+This is the tug of war between using what you know (exploitation) and finding
+out what you do not (exploration). Real services also mix in something
+different on purpose.
 
 ## How the two differ \{#comparison}
 
@@ -735,8 +897,8 @@ $$
 
 A small example first mixes collaborative scores (0.8, 0.7, 0.3) and
 content scores (0.6, 0.9, 0.4) for three items. For A,
-we divide the Pearson predictions from Example 1 by 5 to put them on a 0–1
-scale and mix them with the scores from Example 2. M7 has no collaborative
+we divide the Pearson predictions from Example 1 by 5 so their size matches
+the content scores, and mix them with the scores from Example 2. M7 has no collaborative
 score, so it uses its content score as is.
 
 Move $$\alpha$$. Each bar stacks the collaborative share and the content
@@ -764,9 +926,247 @@ hybrid = 0.5 * collaborative + 0.5 * content
 - The two cover each other's weaknesses, but you have to run both systems
   and choose $$\alpha$$, so **the implementation gets more complex**.
 
-Real services also switch rather than add: use content-based filtering for
-a new user, then move to collaborative filtering once enough history builds
-up.
+### Switching as ratings pile up \{#switching}
+
+Besides a weighted sum, real services also **switch**. For someone with no
+ratings they show what many people liked, after a few ratings they use
+content-based filtering, and once there is enough to trust neighbors they use
+collaborative filtering. The demo assumes A has just signed up and adds A's
+ratings one at a time: M1 5, M2 5, M4 4, M5 2. The mixing weight grows with
+the number of ratings $$n$$ as $$\alpha = n / (n + 3)$$. You can also click a
+cell to change a rating yourself.
+
+<SwitchHybridDemo />
+
+- **No ratings**: no profile and no neighbors. M1 and M3, with an average of
+  3.5 from others, lead at 0.700. M7, which nobody has seen, is not ranked.
+- **One and two ratings**: there is a profile, but Pearson cannot be measured
+  yet. One rating minus its mean is 0, and so are two ratings of 5 and 5. Only
+  content is used, and M7, with the broadest genres, leads at 0.816 and 0.707.
+- **Three ratings**: neighbors appear: C (1.000), B (0.500) and D (0.500). But
+  D actually has the opposite taste. With only three points, it fit by chance.
+- **Four ratings**: the neighbors settle on C and B, and $$\alpha = 0.571$$.
+  M3 0.854, M7 0.764 and M6 0.257 come in the same order the practice code gave A.
+
+## Reference. The Netflix Prize \{#netflix-prize}
+
+In 2006 Netflix released about 100 million ratings that about 480,000 users had
+given to about 18,000 movies, and offered a million dollars to the team that
+cut its own system's prediction error (RMSE) by 10%. This is the "nearly 99%
+blank" data mentioned earlier. In 2009 a team crossed the line, and one of the
+key ingredients among the many methods the winners used was **matrix
+factorization**.
+
+### Hidden factors instead of neighbors \{#matrix-factorization}
+
+Matrix factorization does not look for neighbors. Instead it gives user $$u$$
+and movie $$i$$ vectors $$p_u$$ and $$q_i$$ of $$k$$ numbers each, and fits
+them so that a rating is the dot product of the two.
+
+$$
+\hat{r}_{u,i} = p_u \cdot q_i
+$$
+
+For each known cell, compute the error $$e = r_{u,i} - p_u \cdot q_i$$ and
+nudge both vectors in the direction that shrinks it, by a step size $$\eta$$. This is stochastic
+gradient descent. A small penalty $$\lambda$$ keeps the vectors from growing
+too large. Both updates use the values from before the step.
+
+$$
+p_u \leftarrow p_u + \eta \, (e \, q_i - \lambda \, p_u), \qquad
+q_i \leftarrow q_i + \eta \, (e \, p_u - \lambda \, q_i)
+$$
+
+Nobody tells the factors what they mean. Let us run it on the matrix from
+Example 1. One step goes over the 28 known cells ten times, and the small
+number under each cell is the current prediction, green when it is within 0.5. The
+plot shows the first two factors of the users and movies.
+
+<MatrixFactorDemo />
+
+- **Two factors**: after 300 passes the error on known cells falls to 0.388,
+  and A's blanks are M3 5.33 and M6 1.10. Values above 5 are clipped to 5 when
+  used. In the plot, M1–M4 and A, B, C gather on one side, M5, M6 and D on the
+  other, with E in between. We never gave it genres, yet an action-side axis and
+  a drama-side axis appeared.
+- **One factor**: everything is explained by "how generous a rating is", so the
+  error stops at 1.199 and A's M6 comes out high at 3.79.
+- **Three factors**: there are $$(5 + 6) \times 3 = 33$$ numbers to fit but only
+  28 known cells. The error is smaller at 0.169, but it is closer to memorizing,
+  and the M6 prediction wobbles to 2.53.
+
+More factors fit the known cells better but can make the blanks worse. In
+practice some cells are held out as a test set to choose the number of factors
+and $$\lambda$$.
+
+### Ratings are personal data too \{#privacy}
+
+The contest data was released with user names replaced by numbers. In 2008,
+however, researchers matched it against ratings people had posted under their
+names on a public movie site (IMDb) and re-identified some users. A few ratings
+with dates were enough to narrow hundreds of thousands of people down to almost
+one. What someone watched can reveal sensitive things such as political views
+or sexual orientation. Netflix faced a lawsuit over this and in 2010 canceled
+its plan for a second contest.
+
+Sparse data is a fingerprint in itself. The more blanks there are, the more the
+remaining cells differ from person to person. When building a recommender, how
+you handle the data matters as much as accuracy.
+
+### Then and now \{#then-and-now}
+
+The Netflix Prize is an old contest that began in 2006. Recent recommendation contests differ in
+what they compete on. They use behavior logs such as clicks, carts, and purchases instead of star
+ratings, and they rank what will be chosen next instead of predicting blank ratings.
+
+| | Then: the Netflix Prize (2006–2009) | Now: recent contests (2022–2025) |
+| --- | --- | --- |
+| Data | Star ratings 1–5, about 100 million | Click, cart, and purchase logs |
+| Task | Predict the blank ratings | Rank the next product or article chosen |
+| Method | Matrix factorization | Retrieve candidates (co-watched, embeddings) → rank |
+| Evaluation | Accuracy (RMSE) | Accuracy + novelty and diversity |
+
+| Contest | When | What was compared |
+| --- | --- | --- |
+| [OTTO](https://github.com/otto-de/recsys-dataset) (Kaggle) | 2022–2023 | Predict the next clicks, carts, and orders from a German shop's sessions |
+| H&M fashion recommendations (Kaggle) | 2022 | Predict 12 items each customer buys next week from purchase history |
+| [Amazon KDD Cup 2023](https://kddcup23.github.io) | 2023 | Predict the next product from shopping sessions in six locales |
+| [RecSys Challenge 2024](https://arxiv.org/abs/2409.20483) | 2024 | Rank news article clicks for a Danish publisher, also judged on editorial values |
+| [RecSys Challenge 2025](https://recsys.acm.org/recsys25/challenge/) | 2025 | Submit a universal embedding for every user |
+
+Two points connect to the demos in this topic. In OTTO, many teams drew candidates from a "viewed
+together" table and re-ranked them with another model, the same idea as counting
+[movies watched together](#item-based). RecSys Challenge 2025 asked for users as embeddings and
+scored 0.8 for accuracy, 0.1 for novelty, and 0.1 for diversity. A recommender that shows only the
+similar, as in the [filter bubble](#filter-bubble), now loses points in contests too.
+
+## Reference. RAG, told with movies \{#rag}
+
+> **Note.** RAG works on text. To make it easier to follow, this section explains it with movies
+> instead. In real RAG, chunks of documents take the place of the movies, and the user's question
+> takes the place of the query movie.
+
+An AI agent looks for material before it answers. That search is RAG (Retrieval-Augmented
+Generation). The search itself is the cosine similarity we have used throughout this topic. What
+differs is how the vectors are made.
+
+### Rating vectors and embeddings \{#embedding}
+
+Collaborative filtering builds its vectors from people's ratings, so the data sets their length. A
+movie's vector (a rating column) is as long as the number of users, and a user's vector (a rating
+row) is as long as the number of movies. One more user makes every movie vector one entry longer, and
+the similarity table has to be recomputed.
+
+The **embeddings** RAG uses are scored by an AI model (an embedding model), and the model fixes the
+length. Google's `gemini-embedding-001` takes a piece of text and returns 3072 numbers. Even with a
+million documents the vectors stay 3072 long, and a new document only needs one pass through the
+model.
+
+| | Rating vector | Embedding |
+| --- | --- | --- |
+| Who gives the scores | Users' ratings | An AI model (embedding model) |
+| What sets the length | The data: users for a movie vector, movies for a user vector | The model: 3072 for `gemini-embedding-001` |
+| When users or movies grow | Vectors get longer, recompute the table | Same length, embed only the new movies |
+| A new movie nobody has seen | No vector | Ready as soon as it has a synopsis |
+
+The genre vector of [content-based filtering](#genre-vector) is a tiny embedding of fixed length 4.
+When a model gives the scores instead of people setting the genres, it is an embedding model.
+
+### The four steps of RAG \{#rag-steps}
+
+Written with movies, the steps are:
+
+1. **Index (once)**: run every movie through the embedding model and store its scores. This is done
+   before any query arrives. The store is called a vector database.
+2. **Query**: when a query movie comes in, compute its scores with the same model.
+3. **Search**: take the cosine between the query vector and every stored vector, and pick the top k
+   movies.
+4. **Generate**: put the synopses of the picked movies in the prompt with the question and let the
+   LLM answer.
+
+Computing the scores is itself an AI model. Indexing and querying must use the same model so that the
+two vectors sit on the same axes and can be compared. Change the model and every stored vector must be
+recomputed.
+
+The model in the demo below is a deliberately small toy. Each tag in a synopsis has six fixed scores
+(action, laughs, heart, spectacle, all ages, history), and the model just adds up the scores of the
+tags. The table on the right at steps 0 and 1 is this model's weights. A real model reads whole
+sentences instead of tags and has hundreds of millions of such weights.
+
+<EmbedRagDemo />
+
+- **Step 1, index**: each of the 10 movies goes through the model once and 10 vectors are stored. That
+  is 10 model calls.
+- **Step 2, query**: Avengers: Doomsday has the tags Superhero, Sci-fi, and Fighting. Adding the three
+  tags' scores gives $$(6, 1, 0, 5, 1, 0)$$.
+- **Step 3, search**: Spider-Man: Brand New Day 0.826, Avatar: Fire and Ash 0.817, and Dune: Part Two
+  0.714 are the top 3.
+- **Step 4, generate**: the three synopses are attached to the prompt with the question.
+- **Add 3 movies**: only the three new movies go through the model. The vector length is still 6, and
+  Deadpool & Wolverine takes first place at 0.828. With rating vectors, more movies would have made
+  every user vector longer.
+- **Pick your own**: choose tags to build a query movie, and the model computes its scores on the spot.
+
+### In real RAG \{#rag-text}
+
+| RAG with movies | Real RAG |
+| --- | --- |
+| Movie | Chunk of a document (a few paragraphs) |
+| Tags in the synopsis | Whole sentences |
+| 6 scores, axes you can read | 768 to 3072 numbers, axes you cannot read |
+| Query movie | The user's question |
+| Attach the synopses found | Attach the chunks found |
+
+An LLM does not know what was not in its training data: what happened after training, a company's
+internal documents, this course's material. It may even make up a plausible answer it does not know
+(a hallucination). RAG fills that gap with the chunks it finds. An agent keeps this search as a tool.
+It looks at the question, decides whether to search and what to search for, and if the results fall
+short it changes the query and calls the tool again.
+
+Embeddings come from the text itself, so they are close to **content-based** filtering and share its
+strengths and weaknesses. New material is found as soon as it is added, so there is no cold start for
+new items. On the other hand, chunks that are merely similar but hold no answer slip in. In practice
+keyword search and vector search are mixed, and the picked chunks are often re-ranked by another
+model.
+
+This time the demo below uses chunks of text. The material is eight chunks of this course, and the
+nine scores (similarity, users, items, rating scale, newcomer, features, mixing, risk, contest) were
+set by hand instead of by a model.
+
+<RagDemo />
+
+- **Someone who joined yesterday**: it picks Cold start (0.862) and Hybrid (0.707). The question never
+  says "cold start", yet that chunk is found. A search that only matched words would have missed it.
+- **The Netflix Prize year**: the answer is not in the material. Even first place, User-based, is only
+  0.300. If we still fill k slots and send them, the LLM may build an answer out of unrelated
+  material. Turn on the 0.5 cutoff and nothing is sent, so the LLM can be told to say it does not
+  know.
+- **Adding the Netflix chunk**: that chunk takes first place at 0.953. Adding material without
+  retraining the model is RAG's strength.
+
+### The cost of vector search \{#vector-search}
+
+An exact search takes a dot product with all $$n$$ chunks for each question, which is
+$$O(n \cdot d)$$. A min-heap of size k picks the top k in $$O(n \log k)$$. With $$n$$ = one million
+and $$d$$ = 1,000, one question costs a billion multiplications. Large services therefore use
+**approximate nearest neighbor** (ANN) search. They build an index in advance and look at only part of
+the data, at the price of sometimes missing a few true answers.
+
+- **IVF**: split the vectors into buckets with k-means. For a query, compare with the bucket centers
+  first, then only with the vectors in the nearest $$p$$ buckets.
+- **HNSW**: build a graph linking nearby vectors, in several layers. Walk toward the query in big
+  steps on the upper layers and in fine steps on the lower ones.
+
+The demo below is IVF with 240 points in 8 buckets. Click the picture to move the query.
+
+<VectorSearchDemo />
+
+- **One bucket**: 25 distance computations (8 centers, 17 points), but only 1 of the 5 nearest is
+  found. The other four sit in the bucket next door.
+- **Two buckets**: 55 computations find all five.
+- **Average over 361 queries**: one bucket costs 39 for 87%, two cost 67 for 98%, three cost 97 for
+  100%. Far fewer than the 240 of a full scan, and almost every answer is found. Real services choose
+  $$p$$ by trading this ratio against speed.
 
 ## What to keep from this topic \{#takeaway}
 
@@ -783,6 +1183,12 @@ up.
 - **Content-based filtering** compares item features with a user profile.
   It handles new items but not new users, and needs content analysis first.
 - **Hybrids** mix the two scores to fill each other's gaps.
+- **Recommendations change people, and people can fool them.** Showing only
+  the similar narrows what people see (a filter bubble), and fake ratings sway
+  predictions.
+- **RAG finds nearby material with fixed-length vectors scored by a model.** At indexing time every
+  document, and at query time the question, goes through the same embedding model, and the top k by
+  cosine are attached for the LLM. With lots of data, approximate nearest neighbor search buys speed.
 
 ## Practice code \{#code}
 
@@ -817,9 +1223,10 @@ run things.
 ## History \{#changelog}
 
 The slides and this note are versioned together. The current version is
-**v2**, shown at the bottom left of the slides.
+**v3**, shown at the bottom left of the slides.
 
 | Version | Date | Changes |
 | --- | --- | --- |
 | v1 | 2026-10-28 | First release |
 | v2 | 2026-11-04 | Added eight demos (overlap of liked movies, cosine table, subtracting a value, weighted-mean balance, two prediction formulas, item similarity table, a matrix going empty, profile lab). Existing demos now carry the movie table and the scores being mixed, so there is no need to page back |
+| v3 | 2026-12-04 | Replaced the movies with 2024–2026 releases. Changed what C likes in the overlap example so it no longer contradicts the rating matrix. Added seven demos (overlap count vs. ratio, precision and recall, movies watched together, fake ratings, filter bubble, switching hybrid, matrix factorization). Added two reference sections: the Netflix Prize (matrix factorization, ratings and privacy, then and now) and RAG told with movies (the four steps of RAG, text-chunk retrieval, and vector search demos) |

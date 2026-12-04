@@ -1,7 +1,7 @@
 ---
 title: "主题 15. 推荐系统（附加）"
-description: "填补评分矩阵空格的协同过滤（基于用户、基于物品），按物品特征挑选的基于内容的过滤，两种方式的局限与混合方式。考试范围之外的附加材料"
-date: "主题 15 · v2"
+description: "填补评分矩阵空格的协同过滤（基于用户、基于物品），按物品特征挑选的基于内容的过滤，两种方式的局限与混合方式，以及用电影看 RAG 和向量检索。考试范围之外的附加材料"
+date: "主题 15 · v3"
 order: 15
 transition: none
 toc_level: 4
@@ -23,6 +23,16 @@ import MeanCenterDemo from '@components/MeanCenterDemo.astro';
 import ItemTableDemo from '@components/ItemTableDemo.astro';
 import SparsityDemo from '@components/SparsityDemo.astro';
 import ProfileLabDemo from '@components/ProfileLabDemo.astro';
+import OverlapRatioDemo from '@components/OverlapRatioDemo.astro';
+import PrecisionRecallDemo from '@components/PrecisionRecallDemo.astro';
+import CoWatchDemo from '@components/CoWatchDemo.astro';
+import ShillingDemo from '@components/ShillingDemo.astro';
+import FilterBubbleDemo from '@components/FilterBubbleDemo.astro';
+import SwitchHybridDemo from '@components/SwitchHybridDemo.astro';
+import MatrixFactorDemo from '@components/MatrixFactorDemo.astro';
+import EmbedRagDemo from '@components/EmbedRagDemo.astro';
+import RagDemo from '@components/RagDemo.astro';
+import VectorSearchDemo from '@components/VectorSearchDemo.astro';
 
 {/* 幻灯片写作规则遵循 docs/writing-rules.md 的"幻灯片规则"。
     数字与实验代码（topic-15-recommendation）的运行结果一致。 */}
@@ -77,10 +87,71 @@ import ProfileLabDemo from '@components/ProfileLabDemo.astro';
 
 <Slide>
 
-#### 把《首尔之春》推荐给用户 A 会怎样？
+#### 把《哈尔滨》推荐给用户 A 会怎样？
 ::sub[和我喜欢同样电影的其他用户所喜欢的电影]
 
 <OverlapDemo slide />
+
+</Slide>
+
+<Slide>
+
+### 动手试试：看得多的人总会赢
+::sub[H 什么都喜欢 · 把重合数除以列表长度，C 又领先了]
+
+<OverlapRatioDemo slide />
+
+</Slide>
+
+<Slide>
+
+### 精确率与召回率
+::sub[Precision · Recall · 用高考押题集来看]
+
+这是虚构的例子。假设今年高考实际出的题一共 500 道。
+
+| | 押题 | 命中 | 精确率<br/>命中 ÷ 押题 | 召回率<br/>命中 ÷ 考题 |
+|---|--:|--:|--:|--:|
+| **A 押题集** | 30,000 | 300 | 1% | **60%** |
+| **B 押题集** | 1,000 | 150 | **15%** | 30% |
+
+<br/>
+
+- **精确率**：押的题中押中的比例
+- **召回率**：该押中的题中押到的比例
+- 押得越多，召回率越高，精确率越低。全部押上，召回率就是 100%。
+
+</Slide>
+
+<Slide>
+
+#### 与 Jaccard、余弦是同一类式子
+::sub[把押的题记为 P，实际考题记为 T]
+
+$$
+\text{精确率} = \frac{|P \cap T|}{|P|}, \qquad
+\text{召回率} = \frac{|P \cap T|}{|T|}
+$$
+
+$$
+\cos(P, T) = \frac{|P \cap T|}{\sqrt{|P| \, |T|}} = \sqrt{\text{精确率} \times \text{召回率}}, \qquad
+F_1 = \frac{2 \cdot \text{精确率} \cdot \text{召回率}}{\text{精确率} + \text{召回率}}
+$$
+
+<br/>
+
+- 余弦是两者的**几何平均**，F1 是**调和平均**。两者都高，分数才高。
+- 前面的 H 召回率是 3/4（猜中了 A 的电影的 3/4），精确率却只有 3/20（自己的列表中重合的比例）。
+- 评估推荐时也用它。推荐的 10 部中用户实际看过的比例就是 precision@10。
+
+</Slide>
+
+<Slide>
+
+### 动手试试：押题集
+::sub[改变押题数和命中数 · 只看召回率，押得多的一方赢]
+
+<PrecisionRecallDemo slide />
 
 </Slide>
 
@@ -136,7 +207,7 @@ $$
 <Slide>
 
 #### 5 位用户，6 部电影
-::sub[A 的 M3 和 M6 是空格。A 给动作片打高分，给《疯狂元素城》打低分]
+::sub[A 的 M3 和 M6 是空格。A 给动作片打高分，给《头脑特工队2》打低分]
 
 <div class="aas-split">
 <div>
@@ -152,12 +223,12 @@ $$
 </div>
 <div>
 
-- **M1** 犯罪都市3
-- **M2** 壮志凌云：独行侠
-- **M3** 阿凡达：水之道
-- **M4** 蜘蛛侠：英雄无归
-- **M5** 疯狂元素城
-- **M6** 首尔之春
+- **M1** 犯罪都市4
+- **M2** F1：狂飙飞车
+- **M3** 阿凡达：火与烬
+- **M4** 蜘蛛侠：崭新之日
+- **M5** 头脑特工队2
+- **M6** 与王同住的男人
 
 </div>
 </div>
@@ -285,7 +356,7 @@ predict A (k = 3, similarity > 0)
   pearson: neighbors C B    M3 = 4.464  M6 = 1.536
 ```
 
-两者都把 M3 预测得很高，差别在 M6（《首尔之春》）。  
+两者都把 M3 预测得很高，差别在 M6（《与王同住的男人》）。  
 对给剧情片打低分的 A 来说，皮尔逊的 **1.536** 更合理。
 
 </Slide>
@@ -331,6 +402,15 @@ $$
 ::sub[提高 C 的尺度 · 简单加权平均跟着动，以均值为中心的公式不动]
 
 <MeanCenterDemo slide />
+
+</Slide>
+
+<Slide>
+
+### 动手试试：数一数一起看过的电影
+::sub[基于物品的起点 · 人人都看过的电影按次数几乎总是第一]
+
+<CoWatchDemo slide />
 
 </Slide>
 
@@ -418,6 +498,29 @@ item-based: movies A rated, by cosine to the blank (k = 2)
 
 </Slide>
 
+<Slide>
+
+#### 缺点 3. 假评分
+::sub[Shilling attack · 谁都能留下评分，这就是弱点]
+
+- **协同过滤原样相信评分。**
+  - 不看评分是谁、为什么留下的。
+- **假账号只要和目标打一样的分，就会成为邻居。**
+  - 然后给要推的电影打高分，预测就跟着上升。
+  - 再给竞争电影打低分，效果更大。
+- **实际服务会单独筛掉刚注册的账号和一模一样的评分群。**
+
+</Slide>
+
+<Slide>
+
+### 动手试试：两个假账号
+::sub[皮尔逊，k = 3 · 打开"压低 M3"，两个假账号就能改变推荐第一]
+
+<ShillingDemo slide />
+
+</Slide>
+
 <Slide class="center">
 
 ## 例 2. 基于内容的过滤
@@ -459,13 +562,13 @@ item-based: movies A rated, by cosine to the blank (k = 2)
 
 | 电影 | 动作 | 喜剧 | 剧情 | 科幻 | A 的评分 | 权重 |
 | --- | --- | --- | --- | --- | --- | --- |
-| M1 犯罪都市3 | 1 | 1 | 0 | 0 | 5 | +2 |
-| M2 壮志凌云：独行侠 | 1 | 0 | 1 | 0 | 5 | +2 |
-| M3 阿凡达：水之道 | 1 | 0 | 0 | 1 | | |
-| M4 蜘蛛侠：英雄无归 | 1 | 0 | 0 | 1 | 4 | +1 |
-| M5 疯狂元素城 | 0 | 1 | 1 | 0 | 2 | -1 |
-| M6 首尔之春 | 0 | 0 | 1 | 0 | | |
-| M7 新复仇者联盟 | 1 | 1 | 0 | 1 | | |
+| M1 犯罪都市4 | 1 | 1 | 0 | 0 | 5 | +2 |
+| M2 F1：狂飙飞车 | 1 | 0 | 1 | 0 | 5 | +2 |
+| M3 阿凡达：火与烬 | 1 | 0 | 0 | 1 | | |
+| M4 蜘蛛侠：崭新之日 | 1 | 0 | 0 | 1 | 4 | +1 |
+| M5 头脑特工队2 | 0 | 1 | 1 | 0 | 2 | -1 |
+| M6 与王同住的男人 | 0 | 0 | 1 | 0 | | |
+| M7 复仇者联盟5：毁灭之日 | 1 | 1 | 0 | 1 | | |
 
 </Slide>
 
@@ -525,6 +628,15 @@ score = cosine(profile, genres), movies A has not rated
 
 <Slide>
 
+### 动手试试：只看相似的会怎样
+::sub[每周推荐一部，用 A 的评分修正画像 · 混入探索后，隐藏的口味显现出来]
+
+<FilterBubbleDemo slide />
+
+</Slide>
+
+<Slide>
+
 ### 动手试试：基于内容能解决什么
 ::sub[在同一个演示里加上内容分数 · 新电影解决了，新用户还是不行]
 
@@ -566,7 +678,7 @@ score = cosine(profile, genres), movies A has not rated
 <Slide class="compact">
 
 #### 按权重混合两个结果
-::sub[协同过滤分数是预测评分除以 5，调到 0\~1]
+::sub[协同过滤分数是预测评分（1\~5）除以 5，与内容分数的大小对齐]
 
 $$
 \text{score}_i = \alpha \cdot \text{cf}_i + (1 - \alpha) \cdot \text{content}_i
@@ -585,6 +697,15 @@ hybrid = 0.5 * collaborative + 0.5 * content
 
 </Slide>
 
+<Slide>
+
+### 动手试试：从新用户到老用户
+::sub[假设 A 刚注册 · 没有评分按热门，没有邻居看内容，有了邻居就混合]
+
+<SwitchHybridDemo slide />
+
+</Slide>
+
 <Slide class="compact">
 
 #### 现在动手
@@ -596,11 +717,173 @@ hybrid = 0.5 * collaborative + 0.5 * content
 1. **把基于用户的 `k` 减到 2。**
    - 余弦也只选 B、C，M6 的预测降到 1.495。
 2. **把预测换成以均值为中心的公式。**
-   - 打分严格的 C 的评分会被换算到 A 的尺度上。
+   - C 偏严的评分会被换算到 A 的尺度上。
 3. **把 A 的评分全部改成 0。**
    - 两种方式的预测都变成 0。这就是新用户的冷启动。
-4. **把混合的 `alpha` 改成 1.0 和 0.0。**
-   - 即使是 1.0，M7 也没有协同过滤分数，仍用内容分数。
+4. **把混合的 `alpha` 改成 1.0 和 0.0。** 即使是 1.0，M7 也还在。
+
+</Slide>
+
+<Slide class="center">
+
+## 参考. Netflix 大奖赛
+::sub[Netflix Prize · 把预测误差降低 10% 就奖励 100 万美元]
+
+</Slide>
+
+<Slide>
+
+#### 用隐藏因子代替邻居
+::sub[Matrix Factorization · 冠军队伍的核心材料之一]
+
+- **2006 年 Netflix 公开了约 1 亿条评分。**
+  - 谁能把它自己系统的误差降低 10%，就奖励 100 万美元，2009 年决出了冠军。
+- **把用户和电影都表示成几个数的向量。**
+  - 只看已知格，调整向量，使评分等于两个向量的内积。
+
+$$
+\hat{r}_{u,i} = p_u \cdot q_i
+$$
+
+- 不规定因子的含义。只看评分，它们自己就会分开。
+
+</Slide>
+
+<Slide>
+
+### 动手试试：用两个因子填空格
+::sub[只看已知格来修正向量 · 两个因子时，动作和剧情分成两条轴]
+
+<MatrixFactorDemo slide />
+
+</Slide>
+
+<Slide>
+
+#### 评分也是个人信息
+::sub[大奖赛数据留下的教训]
+
+- **比赛数据去掉名字后公开。**
+- **2008 年研究者把它和公开电影网站上的评分对照，重新认出了部分用户。**
+  - 只要几条带日期的评分，几乎就能锁定到一个人。
+  - 看过什么，甚至可能暴露政治倾向或性取向。
+- **经过诉讼，Netflix 在 2010 年取消了第二届比赛。**
+
+</Slide>
+
+<Slide>
+
+#### 当年与现在
+::sub[推荐比赛比拼的东西变了]
+
+| | 当年：Netflix 大奖赛（2006–2009） | 现在：近期比赛（2022–2025） |
+| --- | --- | --- |
+| 数据 | 1～5 星评分，约 1 亿条 | 点击、加购、购买记录 |
+| 任务 | 预测空格里的评分 | 给接下来会选的商品、文章排序 |
+| 方法 | 矩阵分解 | 召回候选（一起看过的、嵌入）→ 排序 |
+| 评价 | 准确度（RMSE） | 准确度 + 新颖性、多样性 |
+
+- **OTTO（Kaggle，2022–2023）**：根据购物会话预测接下来的点击、加购和下单。
+  - 很多队伍用“一起看过的商品”表召回候选，再用另一个模型重新排序。
+- **RecSys Challenge 2025（Synerise）**：为每个用户生成嵌入并提交。
+  - 分数的 0.2 来自新颖性和多样性。
+
+</Slide>
+
+<Slide class="center">
+
+## 参考. 用电影看 RAG
+::sub[RAG 处理的是文本 · 为了便于理解，这里用电影代替文本来说明]
+
+</Slide>
+
+<Slide>
+
+#### 评分向量和嵌入的长度不同
+::sub[分数是由人打的，还是由 AI 模型算的]
+
+| | 评分向量 | 嵌入 |
+| --- | --- | --- |
+| 谁来打分 | 用户的评分 | AI 模型（嵌入模型） |
+| 谁决定长度 | 数据：电影向量是用户数，用户向量是电影数 | 模型：`gemini-embedding-001` 是 3072 |
+| 用户、电影增加时 | 向量变长，表要重算 | 长度不变，只算新电影 |
+| 没人看过的新电影 | 没有向量 | 有简介就马上有 |
+
+- 类型向量也是长度固定为 4 的小嵌入。由模型代替人来打分，就是嵌入模型。
+
+</Slide>
+
+<Slide>
+
+#### RAG 的四个步骤
+::sub[Retrieval-Augmented Generation · 换成电影来写]
+
+1. **建索引（一次）**：把所有电影送进嵌入模型，计算分数并保存。
+2. **查询**：查询电影进来时，用同一个模型计算分数。
+3. **检索**：和所有保存的向量计算余弦，选出前 k 部。
+4. **生成**：把选出的电影连同问题交给 LLM，让它回答。
+
+- **计算分数本身就是 AI 模型。**
+  - 建索引和查询必须用同一个模型，才能在同一组轴上比较。
+
+</Slide>
+
+<Slide>
+
+### 一步一步：用电影看 RAG
+::sub[这里的模型是把标签分数相加的玩具 · 真实模型读完整句子，输出 3072 个数]
+
+<EmbedRagDemo slide />
+
+</Slide>
+
+<Slide>
+
+#### 真实的 RAG
+::sub[把电影换成文本]
+
+| 用电影看的 RAG | 真实的 RAG |
+| --- | --- |
+| 电影 | 文档片段（几段话） |
+| 简介里的标签 | 完整的句子 |
+| 6 个分数，轴的含义看得懂 | 768 到 3072 个数，轴的含义看不懂 |
+| 查询电影 | 用户的问题 |
+| 附上找到的电影简介 | 附上找到的片段 |
+
+- LLM 不知道训练之后的事，也不知道课程资料。找到的片段填补了这个空缺。
+- 智能体把这个检索当作工具，需要时自己调用。
+
+</Slide>
+
+<Slide>
+
+### 动手试试：用文本片段检索
+::sub[本课程的 8 个内容片段 · 9 个分数由人手工打的，代替模型]
+
+<RagDemo slide />
+
+</Slide>
+
+<Slide>
+
+#### 如果资料有一百万个片段
+::sub[向量检索也是算法问题]
+
+- **每个问题都和所有片段比较，需要 $$O(n \cdot d)$$。**
+  - 用大小为 k 的堆，在 $$O(n \log k)$$ 内选出前 k 个。
+  - $$n$$ = 一百万、$$d$$ = 1,000 时，光乘法就有 10 亿次。
+- **近似最近邻（ANN）会漏掉几个答案，但快得多。**
+  - IVF：提前分成若干桶，只看最近的桶。
+  - HNSW：沿着连接邻居的图，向查询点走过去。
+
+</Slide>
+
+<Slide>
+
+### 动手试试：只翻最近的桶
+::sub[点击图片移动查询点 · 靠近桶边界时会漏掉正确答案]
+
+<VectorSearchDemo slide />
 
 </Slide>
 
@@ -608,8 +891,7 @@ hybrid = 0.5 * collaborative + 0.5 * content
 
 ## 要带走的
 
-1. **推荐就是预测评分矩阵的空格。**
-   - 从预测高的开始展示。
+1. **推荐就是预测评分矩阵的空格，并从高的开始展示。**
 2. **协同过滤只看别人的评分。**
    - 基于用户看相似的人，基于物品看相似的物品。
 3. **评分全为正数时，余弦会被骗。**
@@ -617,5 +899,7 @@ hybrid = 0.5 * collaborative + 0.5 * content
 4. **基于内容的过滤比较物品特征与画像。**
    - 能解决新物品，解决不了新用户。
 5. **混合方式把两种分数混合，填补空隙。**
+6. **推荐会改变人，也会被人欺骗。**
+7. **RAG 用模型算出的固定长度向量找到相近的资料，附给 LLM。**
 
 </Slide>
