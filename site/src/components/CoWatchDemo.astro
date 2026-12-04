@@ -1,0 +1,264 @@
+---
+// "이 영화를 본 사람들이 함께 본 영화"를 직접 세어 보는 데모. 아이템 기반 협업 필터링의 생각이다.
+//
+// 줄은 영화, 칸은 관객 열 명이다. 영화를 누르면 그 영화의 관객 열이 칠해지고, 다른 영화마다
+// 그 관객 중 몇 명이 함께 봤는지를 센다. 잣대는 둘이다.
+//   횟수    함께 본 관객 수
+//   코사인  함께 본 관객 수 / √(두 영화의 관객 수의 곱)
+// 케이팝 데몬 헌터스는 열 명이 모두 봐서 횟수로는 거의 언제나 1위다. 코사인으로 나누면
+// 범죄도시 4·F1·스파이더맨은 서로, 인사이드 아웃 2와 왕과 사는 남자는 서로가 1위가 된다.
+//   스파이더맨: 횟수 케이팝 5 > F1 4, 코사인 F1 0.894 > 케이팝 0.707
+//   인사이드 아웃 2: 횟수 케이팝 5 > 왕과 사는 남자 4, 코사인 왕과 사는 남자 0.800 > 케이팝 0.707
+import { defaultLang } from 'stack-site-builder/i18n/ui';
+import DpKit from './DpKit.astro';
+
+interface Props {
+  slide?: boolean;
+  /** 처음 고른 영화 번호 */
+  start?: number;
+}
+const { slide = false, start = 2 } = Astro.props;
+const id = `cw-${Math.random().toString(36).slice(2, 9)}`;
+
+const TITLES: Record<string, string[]> = {
+  ko: ['범죄도시 4', 'F1 더 무비', '스파이더맨: 브랜드 뉴 데이', '인사이드 아웃 2', '왕과 사는 남자', '케이팝 데몬 헌터스'],
+  en: ['The Roundup: Punishment', 'F1 The Movie', 'Spider-Man: Brand New Day', 'Inside Out 2', "The King's Warden", 'KPop Demon Hunters'],
+  zh: ['犯罪都市4', 'F1：狂飙飞车', '蜘蛛侠：崭新之日', '头脑特工队2', '与王同住的男人', 'KPop猎魔女团'],
+};
+const STRINGS: Record<string, Record<string, string>> = {
+  ko: {
+    title: '이 영화를 본 사람들이 함께 본 영화',
+    count: '횟수',
+    cosine: '코사인',
+    viewers: '관객 10명',
+    seen: '본 사람',
+    pick: '영화를 누르면 그 관객을 기준으로 다시 셉니다.',
+    base: '「{x}」 관객 {n}명 중 「{y}」도 본 사람은 {c}명입니다.',
+    top_count: '횟수로 고르면 1위는 「{y}」({c}명)입니다.',
+    pop: '「{p}」는 {n}명이 모두 봐서 어느 영화와도 많이 겹칩니다.',
+    top_cosine: '코사인은 두 영화의 관객 수로 나눕니다. 1위는 「{y}」({v})입니다.',
+    same: '이번에는 횟수와 코사인의 1위가 같습니다.',
+  },
+  en: {
+    title: 'Watched together with this movie',
+    count: 'count',
+    cosine: 'cosine',
+    viewers: 'ten viewers',
+    seen: 'viewers',
+    pick: 'Click a movie to count again from its viewers.',
+    base: 'Of the {n} viewers of {x}, {c} also watched {y}.',
+    top_count: 'By count, first place is {y} ({c} viewers).',
+    pop: 'All {n} viewers watched {p}, so it overlaps a lot with every movie.',
+    top_cosine: 'Cosine divides by both movies’ audiences. First place is {y} ({v}).',
+    same: 'This time count and cosine agree on first place.',
+  },
+  zh: {
+    title: '看过这部电影的人还看了',
+    count: '次数',
+    cosine: '余弦',
+    viewers: '十名观众',
+    seen: '观众数',
+    pick: '点击电影，以它的观众为准重新计数。',
+    base: '《{x}》的 {n} 名观众中，有 {c} 人也看了《{y}》。',
+    top_count: '按次数选，第一名是《{y}》（{c} 人）。',
+    pop: '《{p}》{n} 个人都看过，和哪部电影都重合很多。',
+    top_cosine: '余弦再除以两部电影的观众数。第一名是《{y}》（{v}）。',
+    same: '这次次数和余弦的第一名相同。',
+  },
+};
+const lang = Astro.currentLocale ?? defaultLang;
+const t = STRINGS[lang] ?? STRINGS.ko;
+const titles = TITLES[lang] ?? TITLES.ko;
+/* 관객 열 명이 본 영화 번호 */
+const WATCH = [[0, 1, 2, 5], [0, 1, 2, 5], [1, 2, 5], [0, 1, 2, 5], [2, 3, 5], [3, 4, 5], [3, 4, 5], [3, 4, 5], [3, 4, 5], [0, 4, 5]];
+---
+
+<DpKit id={id} cls="aas-co-watch" title={t.title} strings={t} slide={slide} size={2.5}>
+  <Fragment slot="controls">
+    <button type="button" class="dx-tab is-on" data-dx-tab="m" data-dx-val="count">{t.count}</button>
+    <button type="button" class="dx-tab" data-dx-tab="m" data-dx-val="cosine">{t.cosine}</button>
+  </Fragment>
+  <div class="cw-grid" data-dx="grid" data-cw={JSON.stringify({ titles, watch: WATCH, start })}></div>
+</DpKit>
+
+<script is:inline define:vars={{ id }}>
+  (() => {
+    const K = aasDp;
+    const { S, get, note, tabs } = K.root(id);
+    const D = JSON.parse(get('grid').dataset.cw);
+    const M = D.titles.length;
+    const P = D.watch.length;
+    const saw = (p, i) => D.watch[p].includes(i);
+    const n = D.titles.map((_, i) => D.watch.filter((w) => w.includes(i)).length);
+    let x = D.start;
+    let m = 'count';
+    const co = (i, j) => D.watch.filter((w) => w.includes(i) && w.includes(j)).length;
+    const val = (i, j, how) => (how === 'count' ? co(i, j) : co(i, j) / Math.sqrt(n[i] * n[j]));
+    const best = (how) => {
+      let b = -1;
+      for (let j = 0; j < M; j++) if (j !== x && (b < 0 || val(x, j, how) > val(x, b, how) + 1e-9)) b = j;
+      return b;
+    };
+    function draw() {
+      const top = best(m);
+      const head = [
+        K.el('span', { cls: 'cw-h' }),
+        K.el('span', { cls: 'cw-h cw-people' }, S.viewers),
+        K.el('span', { cls: 'cw-h' }, S.seen),
+        K.el('span', { cls: 'cw-h' }, S[m]),
+      ];
+      const rows = D.titles.map((title, i) => {
+        const me = i === x;
+        const dots = Array.from({ length: P }, (_, p) => {
+          const on = saw(p, i);
+          const col = saw(p, x);
+          const cls = !on ? 'cw-dot' : me ? 'cw-dot is-on is-me' : col ? 'cw-dot is-on is-co' : 'cw-dot is-on';
+          return K.el('i', { cls });
+        });
+        const v = me ? null : val(x, i, m);
+        const max = m === 'count' ? P : 1;
+        return [
+          K.el(
+            'button',
+            { type: 'button', cls: `cw-title${me ? ' is-me' : ''}${i === top ? ' is-top' : ''}`, on: { click: () => ((x = i), draw()) } },
+            title,
+          ),
+          K.el('span', { cls: 'cw-people' }, dots),
+          K.el('span', { cls: 'cw-n' }, String(n[i])),
+          me
+            ? K.el('span', { cls: 'cw-val' })
+            : K.el(
+                'span',
+                { cls: `cw-val${i === top ? ' is-top' : ''}` },
+                K.el('span', { cls: 'cw-bar' }, K.el('i', { style: `width:${(v / max) * 100}%` })),
+                K.el('b', {}, m === 'count' ? String(v) : v.toFixed(3)),
+                m === 'cosine' ? K.el('small', { cls: 'dx-mono' }, `${co(x, i)} / √(${n[x]}×${n[i]})`) : null,
+              ),
+        ];
+      });
+      get('grid').replaceChildren(...head, ...rows.flat());
+      const bc = best('count');
+      const bk = best('cosine');
+      const pop = n.indexOf(Math.max(...n));
+      const lines = [K.fill(S.base, { x: D.titles[x], n: n[x], y: D.titles[top], c: co(x, top) })];
+      if (m === 'count') {
+        lines.push(K.fill(S.top_count, { y: D.titles[bc], c: co(x, bc) }));
+        if (bc === pop) lines.push(K.fill(S.pop, { p: D.titles[pop], n: n[pop] }));
+      } else {
+        lines.push(K.fill(S.top_cosine, { y: D.titles[bk], v: val(x, bk, 'cosine').toFixed(3) }));
+        if (bc === bk) lines.push(S.same);
+      }
+      lines.push(S.pick);
+      K.lines(note, ...lines);
+    }
+    tabs('m', (v) => {
+      m = v;
+      draw();
+    });
+    draw();
+  })();
+</script>
+
+<style is:global>
+  .aas-co-watch .cw-grid {
+    display: grid;
+    grid-template-columns: auto auto 3.2em minmax(8em, 1fr);
+    gap: 0.25em 0.8em;
+    align-items: center;
+  }
+  .aas-co-watch .cw-h {
+    font-size: 0.72em;
+    color: var(--aas-muted);
+    text-align: center;
+  }
+  .aas-co-watch .cw-title {
+    padding: 0.15em 0.6em;
+    font: inherit;
+    font-size: 0.82em;
+    text-align: left;
+    white-space: nowrap;
+    border: 1px solid var(--dx-line);
+    border-radius: 0.4em;
+    background: var(--aas-bg);
+    color: var(--aas-text);
+    cursor: pointer;
+  }
+  .aas-co-watch .cw-title:hover {
+    border-color: var(--aas-accent);
+  }
+  .aas-co-watch .cw-title.is-me {
+    border-color: var(--aas-role-focus);
+    background: color-mix(in srgb, var(--aas-role-focus) 22%, var(--aas-bg));
+    font-weight: 700;
+  }
+  .aas-co-watch .cw-title.is-top {
+    border-color: var(--aas-role-eval);
+    background: color-mix(in srgb, var(--aas-role-eval) 16%, var(--aas-bg));
+    font-weight: 700;
+  }
+  .aas-co-watch .cw-people {
+    display: flex;
+    gap: 0.22em;
+    justify-content: center;
+  }
+  .aas-co-watch .cw-dot {
+    width: 1.05em;
+    height: 1.05em;
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 1.5px solid var(--dx-line);
+    background: var(--aas-bg);
+  }
+  .aas-co-watch .cw-dot.is-on {
+    background: color-mix(in srgb, var(--aas-text) 35%, var(--aas-bg));
+    border-color: transparent;
+  }
+  .aas-co-watch .cw-dot.is-me {
+    background: var(--aas-role-focus);
+  }
+  .aas-co-watch .cw-dot.is-co {
+    background: var(--aas-role-model);
+  }
+  .aas-co-watch .cw-n {
+    text-align: center;
+    font-family: var(--aas-mono, monospace);
+    font-size: 0.85em;
+    color: var(--aas-muted);
+  }
+  .aas-co-watch .cw-val {
+    display: grid;
+    grid-template-columns: 1fr 3.2em 6.5em;
+    gap: 0.5em;
+    align-items: center;
+  }
+  .aas-co-watch .cw-val small {
+    font-size: 0.68em;
+    color: var(--aas-muted);
+    white-space: nowrap;
+  }
+  .aas-co-watch .cw-val b {
+    text-align: right;
+    font-family: var(--aas-mono, monospace);
+    font-size: 0.9em;
+  }
+  .aas-co-watch .cw-val.is-top b {
+    color: var(--aas-role-eval);
+  }
+  .aas-co-watch .cw-bar {
+    display: block;
+    height: 0.8em;
+    border-radius: 0.3em;
+    background: var(--dx-soft);
+    border: 1px solid var(--dx-line);
+    overflow: hidden;
+  }
+  .aas-co-watch .cw-bar i {
+    display: block;
+    height: 100%;
+    background: var(--aas-role-model);
+    transition: width 0.25s;
+  }
+  .aas-co-watch .cw-val.is-top .cw-bar i {
+    background: var(--aas-role-eval);
+  }
+</style>

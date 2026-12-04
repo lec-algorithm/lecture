@@ -1,0 +1,278 @@
+---
+// 겹치는 편수를 그대로 쓰면 많이 본 사람이 이긴다는 것을 보는 데모.
+//
+// A, B, C는 OverlapDemo의 목록과 같다. H는 영화를 많이 좋아하는 사람이라 A와 세 편이 겹친다.
+// 슬라이더로 H가 좋아한 영화 수 N을 바꾸고, 칩으로 잣대를 고른다.
+//   겹침 수  |A ∩ X|
+//   자카드   |A ∩ X| / |A ∪ X|
+//   코사인   |A ∩ X| / √(|A| · |X|)   (좋아함 = 1, 아님 = 0인 벡터의 코사인)
+// 겹침 수는 N과 상관없이 H가 3으로 이긴다. 자카드는 N = 8, 코사인은 N = 9에서 C와 같아지고
+// 그보다 많으면 C가 앞선다.
+import { defaultLang } from 'stack-site-builder/i18n/ui';
+import DpKit from './DpKit.astro';
+
+interface Props {
+  slide?: boolean;
+}
+const { slide = false } = Astro.props;
+const id = `or-${Math.random().toString(36).slice(2, 9)}`;
+
+const TITLES: Record<string, Record<string, string>> = {
+  ko: { roundup4: '범죄도시 4', f1: 'F1 더 무비', dune2: '듄: 파트 2', spider: '스파이더맨: 브랜드 뉴 데이', insideout2: '인사이드 아웃 2', wicked: '위키드', harbin: '하얼빈', exhuma: '파묘' },
+  en: { roundup4: 'The Roundup: Punishment', f1: 'F1 The Movie', dune2: 'Dune: Part Two', spider: 'Spider-Man: Brand New Day', insideout2: 'Inside Out 2', wicked: 'Wicked', harbin: 'Harbin', exhuma: 'Exhuma' },
+  zh: { roundup4: '犯罪都市4', f1: 'F1：狂飙飞车', dune2: '沙丘2', spider: '蜘蛛侠：崭新之日', insideout2: '头脑特工队2', wicked: '魔法坏女巫', harbin: '哈尔滨', exhuma: '破墓' },
+};
+const STRINGS: Record<string, Record<string, string>> = {
+  ko: {
+    title: '겹침 수와 비율',
+    n: 'H가 좋아한 영화',
+    pieces: '{n}편',
+    count: '겹침 수',
+    jaccard: '자카드',
+    cosine: '코사인',
+    user: '사용자 {u}',
+    more: '+ 다른 영화 {n}편',
+    f_count: '{s}',
+    f_jaccard: '{s} / {u}',
+    f_cosine: '{s} / √({a}×{x})',
+    by_count: '겹침 수로는',
+    by_jaccard: '자카드로는',
+    by_cosine: '코사인으로는',
+    winner: '{m} A와 가장 가까운 사람이 {v}입니다.',
+    tie: '{m} C와 H가 같습니다.',
+    w_count: 'H는 {n}편을 좋아해서 누구와도 잘 겹칩니다. 겹침 수로는 H가 언제나 이깁니다.',
+    w_jaccard: '자카드는 둘 중 한 사람이라도 좋아한 영화 수로 나눕니다. H가 9편 이상 좋아하면 C가 앞섭니다.',
+    w_cosine: '코사인은 두 사람의 목록 길이로 나눕니다. H가 10편 이상 좋아하면 C가 앞섭니다.',
+    rec_c: 'C를 따르면 하얼빈·파묘를 추천합니다.',
+    rec_h: 'H를 따르면 H가 좋아한 다른 영화 {n}편이 후보가 됩니다.',
+  },
+  en: {
+    title: 'Overlap count vs. ratio',
+    n: 'movies H likes',
+    pieces: '{n}',
+    count: 'count',
+    jaccard: 'Jaccard',
+    cosine: 'cosine',
+    user: 'User {u}',
+    more: '+ {n} other movies',
+    f_count: '{s}',
+    f_jaccard: '{s} / {u}',
+    f_cosine: '{s} / √({a}×{x})',
+    by_count: 'By count,',
+    by_jaccard: 'By Jaccard,',
+    by_cosine: 'By cosine,',
+    winner: '{m} the person closest to A is {v}.',
+    tie: '{m} C and H are tied.',
+    w_count: 'H likes {n} movies, so H overlaps with everyone. By count, H always wins.',
+    w_jaccard: 'Jaccard divides by the number of movies either of them likes. Once H likes 9 or more, C leads.',
+    w_cosine: 'Cosine divides by the lengths of both lists. Once H likes 10 or more, C leads.',
+    rec_c: 'Following C recommends Harbin and Exhuma.',
+    rec_h: 'Following H makes H’s {n} other movies the candidates.',
+  },
+  zh: {
+    title: '重合数与比例',
+    n: 'H 喜欢的电影',
+    pieces: '{n} 部',
+    count: '重合数',
+    jaccard: 'Jaccard',
+    cosine: '余弦',
+    user: '用户 {u}',
+    more: '+ 其他 {n} 部',
+    f_count: '{s}',
+    f_jaccard: '{s} / {u}',
+    f_cosine: '{s} / √({a}×{x})',
+    by_count: '按重合数，',
+    by_jaccard: '按 Jaccard，',
+    by_cosine: '按余弦，',
+    winner: '{m}与 A 最接近的是 {v}。',
+    tie: '{m}C 与 H 相同。',
+    w_count: 'H 喜欢 {n} 部电影，和谁都容易重合。按重合数，H 总是赢。',
+    w_jaccard: 'Jaccard 除以两人中至少一人喜欢的电影数。H 喜欢 9 部以上时 C 领先。',
+    w_cosine: '余弦除以两人列表长度。H 喜欢 10 部以上时 C 领先。',
+    rec_c: '跟着 C 走，会推荐《哈尔滨》《破墓》。',
+    rec_h: '跟着 H 走，H 喜欢的其他 {n} 部电影成为候选。',
+  },
+};
+const lang = Astro.currentLocale ?? defaultLang;
+const t = STRINGS[lang] ?? STRINGS.ko;
+const titles = TITLES[lang] ?? TITLES.ko;
+const data = {
+  titles,
+  lists: {
+    A: ['roundup4', 'f1', 'dune2', 'spider'],
+    B: ['insideout2', 'wicked', 'dune2'],
+    C: ['harbin', 'exhuma', 'dune2', 'spider'],
+    H: ['roundup4', 'f1', 'dune2'],
+  },
+};
+---
+
+<DpKit id={id} cls="aas-overlap-ratio" title={t.title} strings={t} slide={slide} size={2.6}>
+  <Fragment slot="controls">
+    <button type="button" class="dx-tab is-on" data-dx-tab="m" data-dx-val="count">{t.count}</button>
+    <button type="button" class="dx-tab" data-dx-tab="m" data-dx-val="jaccard">{t.jaccard}</button>
+    <button type="button" class="dx-tab" data-dx-tab="m" data-dx-val="cosine">{t.cosine}</button>
+  </Fragment>
+  <label class="or-slider">
+    <span class="dx-lab">{t.n}</span>
+    <input type="range" min="3" max="20" step="1" value="12" data-dx="n" aria-label={t.n} />
+    <b data-dx="nval"></b>
+  </label>
+  <div class="or-rows" data-dx="rows" data-or={JSON.stringify(data)}></div>
+</DpKit>
+
+<script is:inline define:vars={{ id }}>
+  (() => {
+    const K = aasDp;
+    const { S, get, note, tabs } = K.root(id);
+    const D = JSON.parse(get('rows').dataset.or);
+    const A = D.lists.A;
+    let m = 'count';
+    const range = get('n');
+    const users = ['B', 'C', 'H'];
+    const score = (u, n) => {
+      const list = D.lists[u];
+      const size = u === 'H' ? n : list.length;
+      const s = list.filter((x) => A.includes(x)).length;
+      const uni = A.length + size - s;
+      const v = m === 'count' ? s : m === 'jaccard' ? s / uni : s / Math.sqrt(A.length * size);
+      const f = K.fill(S[`f_${m}`], { s, u: uni, a: A.length, x: size });
+      return { s, size, v, f };
+    };
+    const show = (v) => (m === 'count' ? String(v) : v.toFixed(3));
+    function draw() {
+      const n = Number(range.value);
+      get('nval').textContent = K.fill(S.pieces, { n });
+      const sc = Object.fromEntries(users.map((u) => [u, score(u, n)]));
+      const max = Math.max(...users.map((u) => sc[u].v));
+      const top = users.filter((u) => Math.abs(sc[u].v - max) < 1e-9);
+      const rows = ['A', ...users].map((u) => {
+        const list = D.lists[u];
+        const chips = list.map((x) =>
+          K.el('span', { cls: `or-chip${u !== 'A' && A.includes(x) ? ' is-shared' : ''}${u === 'A' ? ' is-mine' : ''}` }, D.titles[x]),
+        );
+        if (u === 'H') chips.push(K.el('span', { cls: 'or-chip is-more' }, K.fill(S.more, { n: n - list.length })));
+        const right =
+          u === 'A'
+            ? K.el('span', {})
+            : K.el(
+                'span',
+                { cls: `or-val${top.includes(u) ? ' is-top' : ''}` },
+                K.el('span', { cls: 'or-bar' }, K.el('i', { style: `width:${(sc[u].v / (m === 'count' ? 4 : 1)) * 100}%` })),
+                K.el('b', {}, show(sc[u].v)),
+                K.el('small', { cls: 'dx-mono' }, sc[u].f),
+              );
+        return K.el(
+          'div',
+          { cls: `or-row${u === 'A' ? ' is-a' : ''}${top.includes(u) ? ' is-top' : ''}` },
+          K.el('span', { cls: 'or-who' }, K.fill(S.user, { u })),
+          K.el('span', { cls: 'or-chips' }, chips),
+          right,
+        );
+      });
+      get('rows').replaceChildren(...rows);
+      const name = S[`by_${m}`];
+      const head = top.length > 1 ? K.fill(S.tie, { m: name }) : K.fill(S.winner, { m: name, v: top[0] });
+      const rec = top.length > 1 ? '' : top[0] === 'C' ? S.rec_c : K.fill(S.rec_h, { n: n - D.lists.H.length });
+      K.lines(note, head, K.fill(S[`w_${m}`], { n }), rec);
+    }
+    tabs('m', (v) => {
+      m = v;
+      draw();
+    });
+    range.addEventListener('input', draw);
+    draw();
+  })();
+</script>
+
+<style is:global>
+  .aas-overlap-ratio .or-slider {
+    display: flex;
+    gap: 0.6em;
+    align-items: center;
+    margin: 0 0 0.6em;
+  }
+  .aas-overlap-ratio .or-slider input {
+    width: 12em;
+    accent-color: var(--aas-accent);
+  }
+  .aas-overlap-ratio .or-rows {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) 13em;
+    gap: 0.35em 0.8em;
+    align-items: center;
+  }
+  .aas-overlap-ratio .or-row {
+    display: contents;
+  }
+  .aas-overlap-ratio .or-who {
+    font-size: 0.85em;
+    font-weight: 700;
+    color: var(--aas-muted);
+    white-space: nowrap;
+  }
+  .aas-overlap-ratio .or-row.is-a .or-who {
+    color: var(--aas-role-focus);
+  }
+  .aas-overlap-ratio .or-row.is-top .or-who {
+    color: var(--aas-role-eval);
+  }
+  .aas-overlap-ratio .or-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3em;
+  }
+  .aas-overlap-ratio .or-chip {
+    padding: 0.12em 0.55em;
+    font-size: 0.78em;
+    border: 1px solid var(--dx-line);
+    border-radius: 0.4em;
+    background: var(--aas-bg);
+    white-space: nowrap;
+  }
+  .aas-overlap-ratio .or-chip.is-mine,
+  .aas-overlap-ratio .or-chip.is-shared {
+    border-color: var(--aas-role-focus);
+    background: color-mix(in srgb, var(--aas-role-focus) 20%, var(--aas-bg));
+    font-weight: 700;
+  }
+  .aas-overlap-ratio .or-chip.is-more {
+    border-style: dashed;
+    color: var(--aas-muted);
+  }
+  .aas-overlap-ratio .or-val {
+    display: grid;
+    grid-template-columns: 1fr 3.2em;
+    gap: 0 0.5em;
+    align-items: center;
+  }
+  .aas-overlap-ratio .or-val b {
+    text-align: right;
+    font-family: var(--aas-mono, monospace);
+  }
+  .aas-overlap-ratio .or-val small {
+    grid-column: 1 / -1;
+    font-size: 0.7em;
+    color: var(--aas-muted);
+  }
+  .aas-overlap-ratio .or-val.is-top b {
+    color: var(--aas-role-eval);
+  }
+  .aas-overlap-ratio .or-bar {
+    display: block;
+    height: 0.8em;
+    border-radius: 0.3em;
+    background: var(--dx-soft);
+    border: 1px solid var(--dx-line);
+    overflow: hidden;
+  }
+  .aas-overlap-ratio .or-bar i {
+    display: block;
+    height: 100%;
+    background: var(--aas-role-model);
+    transition: width 0.25s;
+  }
+  .aas-overlap-ratio .or-val.is-top .or-bar i {
+    background: var(--aas-role-eval);
+  }
+</style>

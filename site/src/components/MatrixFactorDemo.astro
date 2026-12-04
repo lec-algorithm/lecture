@@ -1,0 +1,290 @@
+---
+// 행렬 분해(matrix factorization)로 평점 행렬의 빈칸을 채워 보는 데모.
+//
+// 사용자마다, 영화마다 숫자 K개짜리 벡터를 두고, 평점을 두 벡터의 내적으로 맞춘다.
+// 아는 칸(평점이 있는 28칸)만 보고 확률적 경사 하강법으로 벡터를 고친다.
+//   err = r - u · v,  u += lr (err v - λ u),  v += lr (err u - λ v)   (lr 0.02, λ 0.02)
+// 처음 벡터는 0.5\~1.0의 수를 정해진 씨앗(선형 합동 생성기)으로 뽑아, 언제 돌려도 같은 값이 나온다.
+// 한 걸음은 아는 칸 전체를 10번 도는 것이다. 300번이면 거의 멈춘다.
+//   K = 1  RMSE 1.199, A의 M3 4.46, M6 3.80  (모두에게 비슷하게 높다)
+//   K = 2  RMSE 0.388, A의 M3 5.33, M6 1.10  (두 축이 액션 쪽과 드라마 쪽으로 갈린다)
+//   K = 3  RMSE 0.169, A의 M3 5.06, M6 2.59  (숫자 33개로 28칸을 맞춰 외우기에 가깝다)
+// 그림은 앞의 두 요인을 x, y로 그린다. K = 1이면 y는 0이다.
+import { defaultLang } from 'stack-site-builder/i18n/ui';
+import DpKit from './DpKit.astro';
+import RecMovieKey from './RecMovieKey.astro';
+import { RATINGS } from './recData';
+
+interface Props {
+  slide?: boolean;
+}
+const { slide = false } = Astro.props;
+const id = `mf-${Math.random().toString(36).slice(2, 9)}`;
+
+const STRINGS: Record<string, Record<string, string>> = {
+  ko: {
+    title: '평점 행렬을 두 벡터의 곱으로',
+    factors: '요인 수',
+    epochs: '학습 횟수',
+    rmse: '아는 칸 오차',
+    params: '맞출 숫자',
+    predA: 'A의 {m} 예측',
+    f1: '요인 1',
+    f2: '요인 2',
+    s0: '사용자와 영화마다 아무 숫자 {k}개를 줍니다. 예측은 두 벡터의 내적입니다.',
+    s0b: '아직은 아는 칸도 전혀 맞지 않습니다.',
+    s_run: '아는 칸 28개를 {e}번 돌며 벡터를 고쳤습니다. 아는 칸 오차는 {r}입니다.',
+    s_pred: 'A의 빈칸은 M3 {a}, M6 {b}입니다.',
+    s_clip: '5를 넘는 예측은 쓸 때 5로 자릅니다.',
+    e1: '요인이 하나면 "얼마나 후하게 주는가" 하나로만 설명합니다. 오차가 더 줄지 않고, A의 M6도 높게 나옵니다.',
+    e2: '두 축이 갈렸습니다. M1~M4와 A는 요인 2 쪽, M5·M6과 D는 요인 1 쪽입니다. 축의 이름은 알고리즘이 아니라 우리가 붙입니다.',
+    e3: '요인이 셋이면 맞출 숫자가 33개로 아는 칸 28개보다 많습니다. 오차는 더 작지만 외우기에 가깝습니다.',
+  },
+  en: {
+    title: 'The rating matrix as a product of vectors',
+    factors: 'factors',
+    epochs: 'epochs',
+    rmse: 'error on known cells',
+    params: 'numbers to fit',
+    predA: 'A’s {m}',
+    f1: 'factor 1',
+    f2: 'factor 2',
+    s0: 'Every user and movie gets {k} arbitrary numbers. A prediction is the dot product of two vectors.',
+    s0b: 'For now even the known cells are far off.',
+    s_run: 'We went over the 28 known cells {e} times, adjusting the vectors. The error on known cells is {r}.',
+    s_pred: 'A’s blanks are M3 {a} and M6 {b}.',
+    s_clip: 'Predictions above 5 are clipped to 5 when used.',
+    e1: 'With one factor everything is explained by "how generous a rating is". The error stops falling, and A’s M6 comes out high.',
+    e2: 'The two axes have split. M1–M4 and A lean toward factor 2; M5, M6 and D toward factor 1. The names are ours; the algorithm only saw ratings.',
+    e3: 'With three factors there are 33 numbers to fit but only 28 known cells. The error is smaller, but it is closer to memorizing.',
+  },
+  zh: {
+    title: '把评分矩阵写成向量的乘积',
+    factors: '因子数',
+    epochs: '训练轮数',
+    rmse: '已知格误差',
+    params: '要拟合的数',
+    predA: 'A 的 {m}',
+    f1: '因子 1',
+    f2: '因子 2',
+    s0: '给每个用户和每部电影随便 {k} 个数。预测就是两个向量的内积。',
+    s0b: '现在连已知格也完全对不上。',
+    s_run: '把 28 个已知格过了 {e} 遍，修正向量。已知格误差是 {r}。',
+    s_pred: 'A 的空格是 M3 {a}，M6 {b}。',
+    s_clip: '超过 5 的预测使用时截成 5。',
+    e1: '只有一个因子时，只能用"打分多宽松"来解释。误差降不下去，A 的 M6 也偏高。',
+    e2: '两条轴分开了。M1–M4 和 A 偏向因子 2，M5、M6 和 D 偏向因子 1。名字是我们起的，算法只看了评分。',
+    e3: '三个因子时要拟合 33 个数，已知格只有 28 个。误差更小，但更像死记。',
+  },
+};
+const lang = Astro.currentLocale ?? defaultLang;
+const t = STRINGS[lang] ?? STRINGS.ko;
+---
+
+<DpKit id={id} cls="aas-matrix-factor" title={t.title} strings={t} slide={slide} steps size={2.3}>
+  <Fragment slot="controls">
+    <span class="dx-lab">{t.factors}</span>
+    {[1, 2, 3].map((k) => (
+      <button type="button" class:list={['dx-tab', k === 2 && 'is-on']} data-dx-tab="k" data-dx-val={String(k)}>
+        {k}
+      </button>
+    ))}
+    <span class="dx-sep"></span>
+  </Fragment>
+  <div class="dx-row mf-row">
+    <div class="mf-grid" data-dx="grid" data-mf={JSON.stringify(RATINGS)}></div>
+    <svg class="mf-plot" viewBox="0 0 300 260" data-dx="plot" role="img" aria-label={`${t.f1}, ${t.f2}`}></svg>
+    <div class="mf-side">
+      <dl class="dx-stats" data-dx="stats"></dl>
+      <RecMovieKey />
+    </div>
+  </div>
+</DpKit>
+
+<script is:inline define:vars={{ id }}>
+  (() => {
+    const K = aasDp;
+    const { root, S, get, note, tabs } = K.root(id);
+    const R = JSON.parse(get('grid').dataset.mf);
+    const USERS = R.length;
+    const ITEMS = R[0].length;
+    const PER = 10;
+    const STEPS = 30;
+    const known = [];
+    R.forEach((row, u) => row.forEach((x, i) => x > 0 && known.push([u, i, x])));
+    let k = 2;
+    let snaps;
+    /* 0.5~1.0 사이 수를 정해진 순서로 뽑는다. */
+    const rng = (seed) => {
+      let s = seed >>> 0;
+      return () => {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+    };
+    function train() {
+      const r = rng(15);
+      const U = Array.from({ length: USERS }, () => Array.from({ length: k }, () => 0.5 + 0.5 * r()));
+      const V = Array.from({ length: ITEMS }, () => Array.from({ length: k }, () => 0.5 + 0.5 * r()));
+      const copy = () => ({ U: U.map((x) => x.slice()), V: V.map((x) => x.slice()) });
+      snaps = [copy()];
+      const lr = 0.02;
+      const lam = 0.02;
+      for (let st = 1; st <= STEPS; st++) {
+        for (let e = 0; e < PER; e++) {
+          for (const [u, i, x] of known) {
+            let p = 0;
+            for (let f = 0; f < k; f++) p += U[u][f] * V[i][f];
+            const err = x - p;
+            for (let f = 0; f < k; f++) {
+              const pu = U[u][f];
+              const qi = V[i][f];
+              U[u][f] += lr * (err * qi - lam * pu);
+              V[i][f] += lr * (err * pu - lam * qi);
+            }
+          }
+        }
+        snaps.push(copy());
+      }
+    }
+    const dot = (a, b) => a.reduce((s, x, f) => s + x * b[f], 0);
+    const LO = -0.6;
+    const HI = 2.6;
+    const sx = (v) => 20 + ((v - LO) / (HI - LO)) * 270;
+    const sy = (v) => 250 - ((v - LO) / (HI - LO)) * 240;
+    function draw(w) {
+      const { U, V } = snaps[w];
+      const P = U.map((u) => V.map((v) => dot(u, v)));
+      const rmse = Math.sqrt(known.reduce((s, [u, i, x]) => s + (x - P[u][i]) ** 2, 0) / known.length);
+      const head = [K.el('span', {}), ...Array.from({ length: ITEMS }, (_, i) => K.el('span', { cls: 'dx-cell is-head' }, `M${i + 1}`))];
+      const rows = R.map((row, u) => [
+        K.el('span', { cls: `mf-who${u === 0 ? ' is-a' : ''}` }, 'ABCDE'[u]),
+        ...row.map((x, i) =>
+          K.el(
+            'span',
+            { cls: `dx-cell mf-cell${x ? '' : ' is-now'}` },
+            x ? K.el('b', {}, String(x)) : K.el('b', {}, P[u][i].toFixed(1)),
+            x ? K.el('small', { cls: Math.abs(x - P[u][i]) < 0.5 ? 'is-ok' : '' }, P[u][i].toFixed(1)) : null,
+          ),
+        ),
+      ]);
+      get('grid').replaceChildren(...head, ...rows.flat());
+      /* 앞의 두 요인을 그린다. */
+      const pt = (v) => [sx(v[0]), sy(k > 1 ? v[1] : 0)];
+      const plot = get('plot');
+      const ax = [
+        K.svg('line', { x1: sx(LO), y1: sy(0), x2: sx(HI), y2: sy(0), cls: 'mf-axis' }),
+        K.svg('line', { x1: sx(0), y1: sy(LO), x2: sx(0), y2: sy(HI), cls: 'mf-axis' }),
+        K.svg('text', { x: sx(HI) - 4, y: sy(0) + 12, cls: 'mf-axlab', 'text-anchor': 'end' }, S.f1),
+        K.svg('text', { x: sx(0) - 4, y: sy(HI) + 4, cls: 'mf-axlab', 'text-anchor': 'end' }, S.f2),
+      ];
+      const items = V.map((v, i) => {
+        const [x, y] = pt(v);
+        return K.svg('g', { cls: 'mf-item' }, K.svg('rect', { x: x - 13, y: y - 8, width: 26, height: 16, rx: 3 }), K.svg('text', { x, y }, `M${i + 1}`));
+      });
+      const users = U.map((v, u) => {
+        const [x, y] = pt(v);
+        return K.svg('g', { cls: `mf-user${u === 0 ? ' is-a' : ''}` }, K.svg('circle', { cx: x, cy: y, r: 9 }), K.svg('text', { x, y }, 'ABCDE'[u]));
+      });
+      plot.replaceChildren(...ax, ...items, ...users);
+      const a = P[0][2];
+      const b = P[0][5];
+      get('stats').replaceChildren(
+        K.el('dt', {}, S.epochs), K.el('dd', {}, String(w * PER)),
+        K.el('dt', {}, S.rmse), K.el('dd', {}, rmse.toFixed(3)),
+        K.el('dt', {}, S.params), K.el('dd', {}, `${(USERS + ITEMS) * k}`),
+        K.el('dt', {}, K.fill(S.predA, { m: 'M3' })), K.el('dd', { cls: 'mf-pred' }, a.toFixed(2)),
+        K.el('dt', {}, K.fill(S.predA, { m: 'M6' })), K.el('dd', { cls: 'mf-pred' }, b.toFixed(2)),
+      );
+      if (w === 0) return K.lines(note, K.fill(S.s0, { k }), S.s0b);
+      const lines = [K.fill(S.s_pred, { a: a.toFixed(2), b: b.toFixed(2) })];
+      if (w < STEPS) lines.unshift(K.fill(S.s_run, { e: w * PER, r: rmse.toFixed(3) }));
+      else {
+        if (Math.max(a, b) > 5) lines.push(S.s_clip);
+        lines.push(S[`e${k}`]);
+      }
+      K.lines(note, ...lines);
+    }
+    train();
+    const st = K.stepper(root, { count: () => STEPS, draw, ms: 400 });
+    tabs('k', (v) => {
+      k = Number(v);
+      train();
+      st.reset();
+    });
+    st.go(0);
+  })();
+</script>
+
+<style is:global>
+  .aas-matrix-factor .mf-row {
+    align-items: center;
+  }
+  .aas-matrix-factor .mf-grid {
+    display: grid;
+    grid-template-columns: auto repeat(6, auto);
+    gap: 0.2em 0.25em;
+    align-items: center;
+  }
+  .aas-matrix-factor .mf-cell {
+    flex-direction: column;
+    min-width: 2.4em;
+    height: 2.3em;
+    line-height: 1.05;
+  }
+  .aas-matrix-factor .mf-cell small {
+    font-size: 0.72em;
+    color: var(--aas-role-guard);
+  }
+  .aas-matrix-factor .mf-cell small.is-ok {
+    color: var(--aas-role-eval);
+  }
+  .aas-matrix-factor .mf-who {
+    padding-right: 0.3em;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: var(--aas-muted);
+  }
+  .aas-matrix-factor .mf-who.is-a {
+    color: var(--aas-role-focus);
+  }
+  .aas-matrix-factor .mf-plot {
+    width: 18em;
+    flex: 0 0 auto;
+  }
+  .aas-matrix-factor .mf-axis {
+    stroke: var(--dx-line);
+    stroke-width: 1.2;
+  }
+  .aas-matrix-factor svg text.mf-axlab {
+    font-size: 10px;
+    fill: var(--aas-muted);
+  }
+  .aas-matrix-factor .mf-item rect {
+    fill: color-mix(in srgb, var(--aas-role-model) 22%, var(--aas-bg));
+    stroke: var(--aas-role-model);
+    stroke-width: 1.2;
+  }
+  .aas-matrix-factor .mf-item text,
+  .aas-matrix-factor .mf-user text {
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .aas-matrix-factor .mf-user circle {
+    fill: var(--aas-bg);
+    stroke: color-mix(in srgb, var(--aas-text) 55%, var(--aas-bg));
+    stroke-width: 1.5;
+  }
+  .aas-matrix-factor .mf-user.is-a circle {
+    fill: color-mix(in srgb, var(--aas-role-focus) 30%, var(--aas-bg));
+    stroke: var(--aas-role-focus);
+  }
+  .aas-matrix-factor .mf-side {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6em;
+  }
+  .aas-matrix-factor .mf-pred {
+    color: var(--aas-role-focus);
+  }
+</style>

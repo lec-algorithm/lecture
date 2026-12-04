@@ -1,7 +1,7 @@
 ---
 title: "主题 15. 推荐系统（附加）"
 description: "填补评分矩阵空格的协同过滤（基于用户、基于物品），按物品特征挑选的基于内容的过滤，两种方式的局限与混合方式。考试范围之外的附加材料"
-date: "主题 15 · v2"
+date: "主题 15 · v3"
 order: 15
 transition: none
 toc_level: 4
@@ -23,6 +23,12 @@ import MeanCenterDemo from '@components/MeanCenterDemo.astro';
 import ItemTableDemo from '@components/ItemTableDemo.astro';
 import SparsityDemo from '@components/SparsityDemo.astro';
 import ProfileLabDemo from '@components/ProfileLabDemo.astro';
+import OverlapRatioDemo from '@components/OverlapRatioDemo.astro';
+import CoWatchDemo from '@components/CoWatchDemo.astro';
+import ShillingDemo from '@components/ShillingDemo.astro';
+import FilterBubbleDemo from '@components/FilterBubbleDemo.astro';
+import SwitchHybridDemo from '@components/SwitchHybridDemo.astro';
+import MatrixFactorDemo from '@components/MatrixFactorDemo.astro';
 
 {/* 幻灯片写作规则遵循 docs/writing-rules.md 的"幻灯片规则"。
     数字与实验代码（topic-15-recommendation）的运行结果一致。 */}
@@ -81,6 +87,15 @@ import ProfileLabDemo from '@components/ProfileLabDemo.astro';
 ::sub[和我喜欢同样电影的其他用户所喜欢的电影]
 
 <OverlapDemo slide />
+
+</Slide>
+
+<Slide>
+
+### 动手试试：看得多的人总会赢
+::sub[H 什么都喜欢 · 把重合数除以列表长度，C 又领先了]
+
+<OverlapRatioDemo slide />
 
 </Slide>
 
@@ -336,6 +351,15 @@ $$
 
 <Slide>
 
+### 动手试试：数一数一起看过的电影
+::sub[基于物品的起点 · 人人都看过的电影按次数几乎总是第一]
+
+<CoWatchDemo slide />
+
+</Slide>
+
+<Slide>
+
 ### 逐步：基于物品，k = 2
 ::sub[这次对齐的是列。依据只有 A 已经看过的电影]
 
@@ -415,6 +439,29 @@ item-based: movies A rated, by cosine to the blank (k = 2)
 ::sub[用按钮加入行和列，再点击新格子输入评分]
 
 <ColdStartDemo content={false} slide />
+
+</Slide>
+
+<Slide>
+
+#### 缺点 3. 假评分
+::sub[Shilling attack · 谁都能留下评分，这就是弱点]
+
+- **协同过滤原样相信评分。**
+  - 不看评分是谁、为什么留下的。
+- **假账号只要和目标打一样的分，就会成为邻居。**
+  - 然后给要推的电影打高分，预测就跟着上升。
+  - 再给竞争电影打低分，效果更大。
+- **实际服务会单独筛掉刚注册的账号和一模一样的评分群。**
+
+</Slide>
+
+<Slide>
+
+### 动手试试：两个假账号
+::sub[皮尔逊，k = 3 · 打开"压低 M3"，两个假账号就能改变推荐第一]
+
+<ShillingDemo slide />
 
 </Slide>
 
@@ -525,6 +572,15 @@ score = cosine(profile, genres), movies A has not rated
 
 <Slide>
 
+### 动手试试：只看相似的会怎样
+::sub[每周推荐一部，用 A 的评分修正画像 · 混入探索后，隐藏的口味显现出来]
+
+<FilterBubbleDemo slide />
+
+</Slide>
+
+<Slide>
+
 ### 动手试试：基于内容能解决什么
 ::sub[在同一个演示里加上内容分数 · 新电影解决了，新用户还是不行]
 
@@ -566,7 +622,7 @@ score = cosine(profile, genres), movies A has not rated
 <Slide class="compact">
 
 #### 按权重混合两个结果
-::sub[协同过滤分数是预测评分除以 5，调到 0\~1]
+::sub[协同过滤分数是预测评分（1\~5）除以 5，与内容分数的大小对齐]
 
 $$
 \text{score}_i = \alpha \cdot \text{cf}_i + (1 - \alpha) \cdot \text{content}_i
@@ -585,6 +641,15 @@ hybrid = 0.5 * collaborative + 0.5 * content
 
 </Slide>
 
+<Slide>
+
+### 动手试试：从新用户到老用户
+::sub[假设 A 刚注册 · 没有评分按热门，没有邻居看内容，有了邻居就混合]
+
+<SwitchHybridDemo slide />
+
+</Slide>
+
 <Slide class="compact">
 
 #### 现在动手
@@ -596,11 +661,57 @@ hybrid = 0.5 * collaborative + 0.5 * content
 1. **把基于用户的 `k` 减到 2。**
    - 余弦也只选 B、C，M6 的预测降到 1.495。
 2. **把预测换成以均值为中心的公式。**
-   - 打分严格的 C 的评分会被换算到 A 的尺度上。
+   - C 偏严的评分会被换算到 A 的尺度上。
 3. **把 A 的评分全部改成 0。**
    - 两种方式的预测都变成 0。这就是新用户的冷启动。
-4. **把混合的 `alpha` 改成 1.0 和 0.0。**
-   - 即使是 1.0，M7 也没有协同过滤分数，仍用内容分数。
+4. **把混合的 `alpha` 改成 1.0 和 0.0。** 即使是 1.0，M7 也还在。
+
+</Slide>
+
+<Slide class="center">
+
+## 参考. Netflix 大奖赛
+::sub[Netflix Prize · 把预测误差降低 10% 就奖励 100 万美元]
+
+</Slide>
+
+<Slide>
+
+#### 用隐藏因子代替邻居
+::sub[Matrix Factorization · 冠军队伍的核心材料之一]
+
+- **2006 年 Netflix 公开了约 1 亿条评分。**
+  - 谁能把它自己系统的误差降低 10%，就奖励 100 万美元，2009 年决出了冠军。
+- **把用户和电影都表示成几个数的向量。**
+  - 只看已知格，调整向量，使评分等于两个向量的内积。
+
+$$
+\hat{r}_{u,i} = p_u \cdot q_i
+$$
+
+- 不规定因子的含义。只看评分，它们自己就会分开。
+
+</Slide>
+
+<Slide>
+
+### 动手试试：用两个因子填空格
+::sub[只看已知格来修正向量 · 两个因子时，动作和剧情分成两条轴]
+
+<MatrixFactorDemo slide />
+
+</Slide>
+
+<Slide>
+
+#### 评分也是个人信息
+::sub[大奖赛数据留下的教训]
+
+- **比赛数据去掉名字后公开。**
+- **2008 年研究者把它和公开电影网站上的评分对照，重新认出了部分用户。**
+  - 只要几条带日期的评分，几乎就能锁定到一个人。
+  - 看过什么，甚至可能暴露政治倾向或性取向。
+- **经过诉讼，Netflix 在 2010 年取消了第二届比赛。**
 
 </Slide>
 
@@ -608,8 +719,7 @@ hybrid = 0.5 * collaborative + 0.5 * content
 
 ## 要带走的
 
-1. **推荐就是预测评分矩阵的空格。**
-   - 从预测高的开始展示。
+1. **推荐就是预测评分矩阵的空格，并从高的开始展示。**
 2. **协同过滤只看别人的评分。**
    - 基于用户看相似的人，基于物品看相似的物品。
 3. **评分全为正数时，余弦会被骗。**
@@ -617,5 +727,7 @@ hybrid = 0.5 * collaborative + 0.5 * content
 4. **基于内容的过滤比较物品特征与画像。**
    - 能解决新物品，解决不了新用户。
 5. **混合方式把两种分数混合，填补空隙。**
+6. **推荐会改变人，也会被人欺骗。**
+   - 只推相似的会让口味变窄，假评分会让它摇摆。
 
 </Slide>

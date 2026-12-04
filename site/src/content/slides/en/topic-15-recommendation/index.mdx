@@ -1,7 +1,7 @@
 ---
 title: "Topic 15. Recommender Systems (bonus)"
 description: "Collaborative filtering (user-based and item-based) that fills the blanks of a rating matrix, content-based filtering that picks by item features, where each falls short, and hybrids. Bonus material, outside the exam scope"
-date: "Topic 15 · v2"
+date: "Topic 15 · v3"
 order: 15
 transition: none
 toc_level: 4
@@ -23,6 +23,12 @@ import MeanCenterDemo from '@components/MeanCenterDemo.astro';
 import ItemTableDemo from '@components/ItemTableDemo.astro';
 import SparsityDemo from '@components/SparsityDemo.astro';
 import ProfileLabDemo from '@components/ProfileLabDemo.astro';
+import OverlapRatioDemo from '@components/OverlapRatioDemo.astro';
+import CoWatchDemo from '@components/CoWatchDemo.astro';
+import ShillingDemo from '@components/ShillingDemo.astro';
+import FilterBubbleDemo from '@components/FilterBubbleDemo.astro';
+import SwitchHybridDemo from '@components/SwitchHybridDemo.astro';
+import MatrixFactorDemo from '@components/MatrixFactorDemo.astro';
 
 {/* Slide-writing rules follow the "slide rules" in docs/writing-rules.md.
     Numbers match the practice code (topic-15-recommendation) exactly. */}
@@ -81,6 +87,15 @@ Recommending means **predicting the blanks and showing the highest first**.
 ::sub[Movies liked by others who liked the movies I liked]
 
 <OverlapDemo slide />
+
+</Slide>
+
+<Slide>
+
+### Try it: the heavy viewer wins
+::sub[H likes everything · divide the overlap by list length and C leads again]
+
+<OverlapRatioDemo slide />
 
 </Slide>
 
@@ -336,6 +351,15 @@ The practice code uses the plain weighted average. This formula is left as an ex
 
 <Slide>
 
+### Try it: counting movies watched together
+::sub[The starting point of item-based filtering · a movie everyone saw almost always wins by count]
+
+<CoWatchDemo slide />
+
+</Slide>
+
+<Slide>
+
 ### Step by step: item-based, k = 2
 ::sub[This time we line up columns. The evidence is only movies A has rated]
 
@@ -415,6 +439,29 @@ item-based: movies A rated, by cosine to the blank (k = 2)
 ::sub[Add a row and a column with the buttons, then click the new cells to enter ratings]
 
 <ColdStartDemo content={false} slide />
+
+</Slide>
+
+<Slide>
+
+#### Weakness 3. Fake ratings
+::sub[Shilling attack · anyone can leave a rating, and that is the weakness]
+
+- **Collaborative filtering trusts ratings as they are.**
+  - It does not ask who left a rating or why.
+- **A fake account that rates exactly like the target becomes a neighbor.**
+  - Then a high score on the movie to push drags the prediction up.
+  - A low score on a rival movie makes it work even better.
+- **Real services filter out brand-new accounts and clusters of identical ratings.**
+
+</Slide>
+
+<Slide>
+
+### Try it: two fake accounts
+::sub[Pearson, k = 3 · with "push M3 down" on, two fakes change the top pick]
+
+<ShillingDemo slide />
 
 </Slide>
 
@@ -525,6 +572,15 @@ score = cosine(profile, genres), movies A has not rated
 
 <Slide>
 
+### Try it: only ever more of the same
+::sub[One movie a week, and A's rating updates the profile · mixing in exploration reveals a hidden taste]
+
+<FilterBubbleDemo slide />
+
+</Slide>
+
+<Slide>
+
 ### Try it: what content-based filtering solves
 ::sub[The same demo with content scores added · the new movie is solved, the new user is not]
 
@@ -566,7 +622,7 @@ score = cosine(profile, genres), movies A has not rated
 <Slide class="compact">
 
 #### Mixing the two results with a weight
-::sub[Collaborative scores are predicted ratings divided by 5, on a 0–1 scale]
+::sub[Collaborative scores are predicted ratings (1–5) divided by 5, to match the size of content scores]
 
 $$
 \text{score}_i = \alpha \cdot \text{cf}_i + (1 - \alpha) \cdot \text{content}_i
@@ -585,6 +641,15 @@ hybrid = 0.5 * collaborative + 0.5 * content
 
 </Slide>
 
+<Slide>
+
+### Try it: from newcomer to regular
+::sub[Suppose A just signed up · no ratings, popularity; no neighbors, content; neighbors, a mix]
+
+<SwitchHybridDemo slide />
+
+</Slide>
+
 <Slide class="compact">
 
 #### Try it now
@@ -596,11 +661,57 @@ Open a file and press the **▶ button** at the top right of the editor.
 1. **Lower user-based `k` to 2.**
    - Cosine also picks only B and C, and the M6 prediction drops to 1.495.
 2. **Switch the prediction to the mean-centered formula.**
-   - The harsh rater C's ratings get translated onto A's scale.
+   - C's harsh ratings get translated onto A's scale.
 3. **Set all of A's ratings to 0.**
    - Both approaches predict 0. That is the cold start for a new user.
-4. **Set the hybrid's `alpha` to 1.0 and to 0.0.**
-   - Even at 1.0, M7 has no collaborative score and keeps its content score.
+4. **Set the hybrid's `alpha` to 1.0 and to 0.0.** M7 stays even at 1.0.
+
+</Slide>
+
+<Slide class="center">
+
+## Reference. The Netflix Prize
+::sub[Netflix Prize · a million dollars for cutting prediction error by 10%]
+
+</Slide>
+
+<Slide>
+
+#### Hidden factors instead of neighbors
+::sub[Matrix factorization · a key ingredient of the winning team]
+
+- **In 2006 Netflix released about 100 million ratings.**
+  - It offered a million dollars to the team that cut its system's error by 10%, and in 2009 someone won.
+- **Every user and every movie becomes a vector of a few numbers.**
+  - Fit them, using only known cells, so that a rating is the dot product of two vectors.
+
+$$
+\hat{r}_{u,i} = p_u \cdot q_i
+$$
+
+- Nobody tells the factors what they mean. They separate on their own from the ratings.
+
+</Slide>
+
+<Slide>
+
+### Try it: filling the blanks with two factors
+::sub[Adjust the vectors using only known cells · with two factors, action and drama split into two axes]
+
+<MatrixFactorDemo slide />
+
+</Slide>
+
+<Slide>
+
+#### Ratings are personal data too
+::sub[A lesson from the contest data]
+
+- **The contest data was released with names removed.**
+- **In 2008 researchers matched it against ratings on a public movie site and re-identified some users.**
+  - A few ratings with dates are enough to narrow it down to almost one person.
+  - What someone watched can reveal even political views or sexual orientation.
+- **After a lawsuit, Netflix canceled the second contest in 2010.**
 
 </Slide>
 
@@ -608,8 +719,7 @@ Open a file and press the **▶ button** at the top right of the editor.
 
 ## What to keep
 
-1. **Recommending is predicting the blanks of a rating matrix.**
-   - Show the highest predictions first.
+1. **Recommending is predicting the blanks of a rating matrix and showing the highest first.**
 2. **Collaborative filtering looks only at other people's ratings.**
    - User-based uses similar people, item-based similar items.
 3. **With all-positive ratings, cosine is fooled.**
@@ -617,5 +727,7 @@ Open a file and press the **▶ button** at the top right of the editor.
 4. **Content-based filtering compares item features with a profile.**
    - It handles new items but not new users.
 5. **Hybrids mix the two scores to fill the gaps.**
+6. **Recommendations change people, and people can fool them.**
+   - Showing only the similar narrows taste, and fake ratings sway it.
 
 </Slide>

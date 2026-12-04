@@ -1,7 +1,7 @@
 ---
 title: "주제 15. 추천 시스템 (보너스)"
 description: "평점 행렬의 빈칸을 채우는 협업 필터링(사용자 기반·아이템 기반), 아이템의 특성으로 고르는 콘텐츠 기반 필터링, 두 방식의 한계와 하이브리드. 시험 범위 밖 보너스 자료"
-date: "주제 15 · v2"
+date: "주제 15 · v3"
 order: 15
 transition: none
 toc_level: 4
@@ -23,6 +23,12 @@ import MeanCenterDemo from '@components/MeanCenterDemo.astro';
 import ItemTableDemo from '@components/ItemTableDemo.astro';
 import SparsityDemo from '@components/SparsityDemo.astro';
 import ProfileLabDemo from '@components/ProfileLabDemo.astro';
+import OverlapRatioDemo from '@components/OverlapRatioDemo.astro';
+import CoWatchDemo from '@components/CoWatchDemo.astro';
+import ShillingDemo from '@components/ShillingDemo.astro';
+import FilterBubbleDemo from '@components/FilterBubbleDemo.astro';
+import SwitchHybridDemo from '@components/SwitchHybridDemo.astro';
+import MatrixFactorDemo from '@components/MatrixFactorDemo.astro';
 
 {/* 슬라이드 작성 규칙은 docs/writing-rules.md의 "슬라이드 규칙"을 따릅니다.
     수치는 실습 코드(topic-15-recommendation)의 실행 결과와 같습니다. */}
@@ -81,6 +87,15 @@ import ProfileLabDemo from '@components/ProfileLabDemo.astro';
 ::sub[내가 좋아한 영화를 본 다른 사용자들이 좋아한 영화]
 
 <OverlapDemo slide />
+
+</Slide>
+
+<Slide>
+
+### 직접 해 보기: 많이 본 사람이 이긴다
+::sub[H는 무엇이든 좋아합니다 · 겹친 편수를 목록 길이로 나누면 C가 다시 앞섭니다]
+
+<OverlapRatioDemo slide />
 
 </Slide>
 
@@ -336,6 +351,15 @@ $$
 
 <Slide>
 
+### 직접 해 보기: 함께 본 영화 세기
+::sub[아이템 기반의 출발점입니다 · 누구나 본 영화는 횟수로 세면 거의 늘 1위입니다]
+
+<CoWatchDemo slide />
+
+</Slide>
+
+<Slide>
+
 ### 한 걸음씩: 아이템 기반, k = 2
 ::sub[이번에는 열을 맞댑니다. 근거는 A가 이미 본 영화뿐입니다]
 
@@ -415,6 +439,29 @@ item-based: movies A rated, by cosine to the blank (k = 2)
 ::sub[버튼으로 행과 열을 더하고, 새 칸을 눌러 평점을 넣어 보세요]
 
 <ColdStartDemo content={false} slide />
+
+</Slide>
+
+<Slide>
+
+#### 단점 3. 가짜 평점
+::sub[Shilling attack · 누구나 평점을 남길 수 있다는 것이 약점입니다]
+
+- **협업 필터링은 평점을 그대로 믿습니다.**
+  - 누가 왜 남긴 평점인지는 보지 않습니다.
+- **가짜 계정이 대상과 똑같이 평점을 주면 이웃이 됩니다.**
+  - 그다음 밀어 줄 영화에 높은 점수를 주면 예측이 따라 오릅니다.
+  - 경쟁 영화에 낮은 점수를 주면 효과가 더 큽니다.
+- **실제 서비스는 갓 만든 계정이나 똑같은 평점 무리를 따로 걸러 냅니다.**
+
+</Slide>
+
+<Slide>
+
+### 직접 해 보기: 가짜 계정 두 개
+::sub[피어슨, k = 3 · M3 깎기를 켜면 가짜 계정 두 개로 추천 1위가 바뀝니다]
+
+<ShillingDemo slide />
 
 </Slide>
 
@@ -525,6 +572,15 @@ score = cosine(profile, genres), movies A has not rated
 
 <Slide>
 
+### 직접 해 보기: 비슷한 것만 보다 보면
+::sub[매주 한 편을 추천하고 A의 평점으로 프로필을 고칩니다 · 탐색을 섞으면 숨은 취향이 드러납니다]
+
+<FilterBubbleDemo slide />
+
+</Slide>
+
+<Slide>
+
 ### 직접 해 보기: 콘텐츠 기반이 푸는 것
 ::sub[같은 데모에 콘텐츠 점수를 붙였습니다 · 새 영화는 풀리고 새 사용자는 그대로입니다]
 
@@ -566,7 +622,7 @@ score = cosine(profile, genres), movies A has not rated
 <Slide class="compact">
 
 #### 두 결과를 가중치로 섞기
-::sub[협업 필터링 점수는 예측 평점을 5로 나눠 0\~1로 맞춥니다]
+::sub[협업 필터링 점수는 예측 평점(1\~5)을 5로 나눠 콘텐츠 점수와 크기를 맞춥니다]
 
 $$
 \text{score}_i = \alpha \cdot \text{cf}_i + (1 - \alpha) \cdot \text{content}_i
@@ -585,6 +641,15 @@ hybrid = 0.5 * collaborative + 0.5 * content
 
 </Slide>
 
+<Slide>
+
+### 직접 해 보기: 새로 온 사람에서 단골까지
+::sub[A가 막 가입했다면 · 평점이 없으면 인기순, 이웃이 없으면 콘텐츠, 이웃이 생기면 섞습니다]
+
+<SwitchHybridDemo slide />
+
+</Slide>
+
 <Slide class="compact">
 
 #### 지금 해 볼 것
@@ -596,11 +661,57 @@ hybrid = 0.5 * collaborative + 0.5 * content
 1. **사용자 기반의 `k`를 2로 줄여 봅니다.**
    - 코사인도 B·C만 골라 M6 예측이 1.495로 내려갑니다.
 2. **예측식을 평균 중심 식으로 바꿔 봅니다.**
-   - 짜게 주는 C의 평점이 A의 눈금으로 옮겨집니다.
+   - C의 짠 평점이 A의 눈금으로 옮겨집니다.
 3. **A의 평점을 전부 0으로 바꿔 봅니다.**
-   - 두 방식 모두 예측이 0이 됩니다. 새 사용자의 콜드 스타트입니다.
-4. **하이브리드의 `alpha`를 1.0과 0.0으로 바꿔 봅니다.**
-   - 1.0이어도 M7은 협업 필터링 점수가 없어 콘텐츠 점수로 남습니다.
+   - 모든 예측이 0이 됩니다. 새 사용자의 콜드 스타트입니다.
+4. **하이브리드의 `alpha`를 1.0과 0.0으로 바꿔 봅니다.** M7은 1.0이어도 남습니다.
+
+</Slide>
+
+<Slide class="center">
+
+## 참고. 넷플릭스 대회
+::sub[Netflix Prize · 예측 오차를 10% 줄이면 상금 100만 달러]
+
+</Slide>
+
+<Slide>
+
+#### 이웃 대신 숨은 요인
+::sub[Matrix Factorization · 우승 팀이 쓴 핵심 재료 중 하나]
+
+- **2006년 넷플릭스가 평점 약 1억 개를 공개했습니다.**
+  - 자기 시스템의 오차를 10% 줄이는 팀에 100만 달러를 걸었고, 2009년에 주인이 나왔습니다.
+- **사용자와 영화를 숫자 몇 개짜리 벡터로 둡니다.**
+  - 평점이 두 벡터의 내적이 되도록 아는 칸만 보고 맞춥니다.
+
+$$
+\hat{r}_{u,i} = p_u \cdot q_i
+$$
+
+- 요인의 뜻은 정해 주지 않습니다. 평점만 보고 스스로 갈립니다.
+
+</Slide>
+
+<Slide>
+
+### 직접 해 보기: 요인 두 개로 빈칸 채우기
+::sub[아는 칸만 보고 벡터를 고칩니다 · 요인이 둘이면 액션 쪽과 드라마 쪽이 두 축으로 갈립니다]
+
+<MatrixFactorDemo slide />
+
+</Slide>
+
+<Slide>
+
+#### 평점도 개인정보입니다
+::sub[대회 데이터가 남긴 교훈]
+
+- **대회 데이터는 이름을 지우고 공개했습니다.**
+- **2008년 연구자들이 공개 영화 사이트의 평점과 맞대어 일부 사용자를 다시 찾아냈습니다.**
+  - 날짜와 함께 남긴 평점 몇 개만으로도 사람이 거의 하나로 좁혀집니다.
+  - 무엇을 봤는지는 정치 성향이나 성적 지향까지 드러낼 수 있습니다.
+- **넷플릭스는 소송 끝에 2010년 두 번째 대회를 취소했습니다.**
 
 </Slide>
 
@@ -608,8 +719,7 @@ hybrid = 0.5 * collaborative + 0.5 * content
 
 ## 남길 것
 
-1. **추천은 평점 행렬의 빈칸을 예측하는 일입니다.**
-   - 예측이 높은 것부터 보여 줍니다.
+1. **추천은 평점 행렬의 빈칸을 예측하고, 높은 것부터 보여 주는 일입니다.**
 2. **협업 필터링은 다른 사람의 평점만 봅니다.**
    - 사용자 기반은 비슷한 사람, 아이템 기반은 비슷한 아이템
 3. **평점이 전부 양수면 코사인이 속습니다.**
@@ -617,5 +727,7 @@ hybrid = 0.5 * collaborative + 0.5 * content
 4. **콘텐츠 기반은 아이템의 특성과 프로필을 비교합니다.**
    - 새 아이템은 풀지만 새 사용자는 못 풉니다.
 5. **하이브리드는 두 점수를 섞어 빈틈을 메웁니다.**
+6. **추천은 사람을 바꾸고, 사람에게 속기도 합니다.**
+   - 비슷한 것만 보여 주면 취향이 좁아지고, 가짜 평점에 흔들립니다.
 
 </Slide>
