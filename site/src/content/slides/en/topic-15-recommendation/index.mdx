@@ -1,6 +1,6 @@
 ---
 title: "Topic 15. Recommender Systems (bonus)"
-description: "Collaborative filtering (user-based and item-based) that fills the blanks of a rating matrix, content-based filtering that picks by item features, where each falls short, hybrids, and from movie vectors to RAG and vector search. Bonus material, outside the exam scope"
+description: "Collaborative filtering (user-based and item-based) that fills the blanks of a rating matrix, content-based filtering that picks by item features, where each falls short, hybrids, and RAG told with movies plus vector search. Bonus material, outside the exam scope"
 date: "Topic 15 · v3"
 order: 15
 transition: none
@@ -29,7 +29,7 @@ import ShillingDemo from '@components/ShillingDemo.astro';
 import FilterBubbleDemo from '@components/FilterBubbleDemo.astro';
 import SwitchHybridDemo from '@components/SwitchHybridDemo.astro';
 import MatrixFactorDemo from '@components/MatrixFactorDemo.astro';
-import MovieVectorDemo from '@components/MovieVectorDemo.astro';
+import EmbedRagDemo from '@components/EmbedRagDemo.astro';
 import RagDemo from '@components/RagDemo.astro';
 import VectorSearchDemo from '@components/VectorSearchDemo.astro';
 
@@ -720,74 +720,73 @@ $$
 
 <Slide class="center">
 
-## Reference. From movie vectors to RAG
-::sub[Finding similar things is also how an AI agent finds material]
+## Reference. RAG, told with movies
+::sub[RAG works on text · here we explain it with movies instead, to make it easier to follow]
 
 </Slide>
 
 <Slide>
 
-#### A movie is a vector too
-::sub[One column of the rating matrix is one movie · the movie × movie cosine table is the "similar movies" list]
+#### Rating vectors and embeddings differ in length
+::sub[Are the scores given by people, or by an AI model?]
 
-| Movie vector | Axes | How it is made | New movie M7 |
-| --- | --- | --- | --- |
-| Rating column | 5 users | Collect the ratings it got | No vector |
-| Genre | 4 genres | Set by people | Ready at once |
-| Latent factors | K | Learned from ratings | No vector |
-| Embedding | Hundreds to thousands | Learned by a model from its synopsis | Ready at once |
+| | Rating vector | Embedding |
+| --- | --- | --- |
+| Who gives the scores | Users' ratings | An AI model (embedding model) |
+| What sets the length | The data: users for a movie vector, movies for a user vector | The model: 3072 for `gemini-embedding-001` |
+| When users or movies grow | Vectors get longer, recompute the table | Same length, embed only the new movies |
+| A new movie nobody has seen | No vector | Ready as soon as it has a synopsis |
 
-- Item-based filtering sees a movie as its rating column, content-based as its genres.
-- Whatever the vector, **finding the nearest** is the same top-k by cosine.
-
-</Slide>
-
-<Slide>
-
-### Try it: movie × movie
-::sub[Change the vector and the neighbors change · the rating column gives the new movie M7 no direction]
-
-<MovieVectorDemo slide />
+- The genre vector is a tiny embedding of fixed length 4. When a model gives the scores instead of people, it is an embedding model.
 
 </Slide>
 
 <Slide>
 
-#### RAG: find it, then attach it
-::sub[Retrieval-Augmented Generation]
+#### The four steps of RAG
+::sub[Retrieval-Augmented Generation · written with movies]
 
-- **An LLM does not know what happened after training, or our course material.**
-- **So before answering, we find material and attach it to the question.**
-  1. Split the material into chunks and store an embedding vector for each in advance.
-  2. Turn the question into a vector with the same model.
-  3. Pick the k chunks with the highest cosine.
-  4. Put them in the prompt with the question and let the LLM answer.
-- **An agent keeps this search as a tool and calls it when it decides it needs to.**
+1. **Index (once)**: run every movie through the embedding model and store its scores.
+2. **Query**: when a query movie comes in, compute its scores with the same model.
+3. **Search**: take the cosine with every stored vector and pick the top k movies.
+4. **Generate**: send the picked movies with the question to the LLM and let it answer.
+
+- **Computing the scores is itself an AI model.**
+  - Indexing and querying must use the same model so the vectors share the same axes.
 
 </Slide>
 
 <Slide>
 
-#### Recommendation and RAG are the same computation
-::sub[Pick the k nearest vectors]
+### Step by step: RAG, told with movies
+::sub[The model is a toy that adds tag scores · a real model reads whole sentences and returns 3072 numbers]
 
-| Recommendation | RAG |
+<EmbedRagDemo slide />
+
+</Slide>
+
+<Slide>
+
+#### In real RAG
+::sub[Swap the movies for text]
+
+| RAG with movies | Real RAG |
 | --- | --- |
-| Movie | Chunk of material |
-| Movie vector | Chunk embedding |
-| My taste profile | Question vector |
-| Show the top N movies by cosine | Attach the top k chunks by cosine to the prompt |
-| Hybrid: collaborative + content | Hybrid search: keyword match + vector |
+| Movie | Chunk of a document (a few paragraphs) |
+| Tags in the synopsis | Whole sentences |
+| 6 scores, axes you can read | 768 to 3072 numbers, axes you cannot read |
+| Query movie | The user's question |
+| Attach the synopses found | Attach the chunks found |
 
-- Embeddings come from the text itself, so they are close to **content-based** filtering.
-  - New material is found as soon as it is added, and the weakness is the same: merely similar chunks slip in.
+- An LLM does not know what happened after training, or our course material. The chunks found fill that gap.
+- An agent keeps this search as a tool and calls it when it decides it needs to.
 
 </Slide>
 
 <Slide>
 
-### Try it: finding material for a question
-::sub[The embedding here is 9 hand-made axes · real models learn hundreds to thousands, but the picking is the same]
+### Try it: searching chunks of text
+::sub[Eight chunks of this course · the 9 scores were set by hand instead of by a model]
 
 <RagDemo slide />
 
@@ -829,6 +828,6 @@ $$
    - It handles new items but not new users.
 5. **Hybrids mix the two scores to fill the gaps.**
 6. **Recommendations change people, and people can fool them.**
-7. **Finding similar things is the same computation RAG uses to find material.**
+7. **RAG finds nearby material with fixed-length vectors scored by a model, and attaches it for the LLM.**
 
 </Slide>
