@@ -1,0 +1,397 @@
+---
+// RAG의 검색 단계를 손으로 해 보는 데모. 이 강의의 내용 조각 여덟 개(아홉째는 버튼으로 넣는다)가
+// 자료 묶음이고, 질문을 고르면 코사인이 높은 조각 k개를 골라 LLM에 넘길 프롬프트를 조립한다.
+//
+// 임베딩은 손으로 정한 9개 축이다(유사도, 사용자, 아이템, 평점 눈금, 새로 옴, 특성, 섞기, 위험, 대회).
+// 실제 임베딩 모델은 수백~수천 축을 글에서 학습하지만, 고르는 계산은 똑같이 코사인 상위 k개다.
+//   새 가입자   콜드 스타트 0.862, 하이브리드 0.707, 사용자 기반 0.387
+//   짜게 주는   피어슨 0.982, 사용자 기반 0.516, 코사인 0.492
+//   비슷한 영화 아이템 기반 0.944, 코사인 0.674
+//   대회 상금   조각이 없으면 1위가 0.300(사용자 기반) → 기준 0.5면 넘길 자료 없음
+//               넷플릭스 조각을 넣으면 0.953
+import { defaultLang } from 'stack-site-builder/i18n/ui';
+import DpKit from './DpKit.astro';
+
+interface Props {
+  slide?: boolean;
+}
+const { slide = false } = Astro.props;
+const id = `rg-${Math.random().toString(36).slice(2, 9)}`;
+
+/* 손으로 정한 임베딩. 축 순서는 AXES와 같다. */
+const VEC: Record<string, number[]> = {
+  cos: [3, 1, 1, 0, 0, 0, 0, 0, 0],
+  pearson: [2, 1, 0, 3, 0, 0, 0, 0, 0],
+  user: [1, 3, 0, 0, 0, 0, 0, 0, 0],
+  item: [1, 0, 3, 0, 0, 1, 0, 0, 0],
+  cold: [0, 1, 1, 0, 3, 0, 0, 0, 0],
+  content: [0, 0, 1, 0, 1, 3, 0, 0, 0],
+  hybrid: [0, 1, 0, 0, 1, 1, 3, 0, 0],
+  shill: [0, 1, 0, 0, 0, 0, 0, 3, 0],
+  netflix: [0, 1, 1, 0, 0, 0, 0, 0, 3],
+  q_new: [0, 1, 0, 0, 2, 0, 1, 0, 0],
+  q_harsh: [1, 1, 0, 2, 0, 0, 0, 0, 0],
+  q_similar: [1, 0, 2, 0, 0, 0, 0, 0, 0],
+  q_prize: [0, 1, 0, 0, 0, 0, 0, 0, 3],
+};
+const DOC_IDS = ['cos', 'pearson', 'user', 'item', 'cold', 'content', 'hybrid', 'shill', 'netflix'];
+const Q_IDS = ['q_new', 'q_harsh', 'q_similar', 'q_prize'];
+
+type Text = { axes: string[]; docs: Record<string, [string, string]>; qs: Record<string, string>; s: Record<string, string> };
+const TEXT: Record<string, Text> = {
+  ko: {
+    axes: ['유사도', '사용자', '아이템', '평점 눈금', '새로 옴', '특성', '섞기', '위험', '대회'],
+    docs: {
+      cos: ['코사인 유사도', '두 평점 벡터가 이루는 각의 코사인으로 취향이 얼마나 같은 쪽인지 잽니다.'],
+      pearson: ['피어슨 상관', '각자의 평균을 빼고 잽니다. 평점을 짜게 주는 사람도 공정하게 비교됩니다.'],
+      user: ['사용자 기반', '취향이 비슷한 사용자 k명의 평점을 유사도로 가중 평균합니다.'],
+      item: ['아이템 기반', '내가 본 영화와 비슷한 영화를 찾습니다. 영화끼리의 유사도 표는 미리 계산해 둡니다.'],
+      cold: ['콜드 스타트', '평점이 하나도 없는 새 사용자와 새 영화는 이웃을 찾을 수 없습니다.'],
+      content: ['콘텐츠 기반', '장르 벡터와 취향 프로필을 비교합니다. 아무도 안 본 새 영화도 추천할 수 있습니다.'],
+      hybrid: ['하이브리드', '평점이 없을 때는 인기순과 콘텐츠 점수에 기대고, 평점이 쌓이면 협업 점수의 비중을 올립니다.'],
+      shill: ['가짜 평점', '가짜 계정 몇 개가 평점을 몰아주면 추천 순위가 뒤집힙니다.'],
+      netflix: ['넷플릭스 대회', '2006년 넷플릭스는 예측 오차를 10% 줄이는 팀에 100만 달러를 걸었고, 2009년 한 팀이 받았습니다.'],
+    },
+    qs: {
+      q_new: '어제 가입한 사람에게는 무엇을 추천하나요?',
+      q_harsh: '평점을 짜게 주는 사람은 어떻게 비교하나요?',
+      q_similar: '이 영화와 비슷한 영화는 어떻게 찾나요?',
+      q_prize: '넷플릭스 대회 상금은 몇 년에 주인이 나왔나요?',
+    },
+    s: {
+      title: 'RAG: 질문에 맞는 자료 찾기',
+      k: '조각',
+      cut: '기준',
+      none: '없음',
+      add: '+ 넷플릭스 조각',
+      qvec: '질문 벡터',
+      docs: '자료 조각과 코사인',
+      prompt: 'LLM에 넘기는 프롬프트',
+      sys: '아래 자료만 보고 답하세요. 자료에 답이 없으면 모른다고 답하세요.',
+      doc: '[{i}] {t}: {x}',
+      q: '질문: {q}',
+      empty: '(넘길 자료 없음)',
+      n_top: '질문 벡터와 코사인이 가장 높은 조각 {k}개를 질문과 함께 넘깁니다.',
+      n_new: '질문에 "콜드 스타트"라는 말이 없어도 뜻이 가까운 조각을 찾습니다.',
+      n_junk: '그런데 1위도 {v}입니다. 상관없는 조각이 붙으면 LLM이 그럴듯하게 지어낼 재료가 됩니다.',
+      n_cut: '기준 0.5를 넘는 조각이 없습니다. 이때는 모른다고 답하게 합니다.',
+      n_dropped: '기준 0.5에 못 미친 {n}개는 넘기지 않습니다.',
+      n_add: '모델을 다시 학습하지 않고 조각 하나를 넣었을 뿐인데 이제 답할 수 있습니다.',
+    },
+  },
+  en: {
+    axes: ['similarity', 'users', 'items', 'rating scale', 'newcomer', 'features', 'mixing', 'risk', 'contest'],
+    docs: {
+      cos: ['Cosine similarity', 'The cosine of the angle between two rating vectors measures how far two tastes point the same way.'],
+      pearson: ['Pearson correlation', 'Subtract each person’s mean first. Harsh raters are then compared fairly.'],
+      user: ['User-based', 'Take a similarity-weighted average of the ratings of the k most similar users.'],
+      item: ['Item-based', 'Find movies similar to the ones you watched. The movie-to-movie table is computed in advance.'],
+      cold: ['Cold start', 'A new user or a new movie with no ratings has no neighbors to find.'],
+      content: ['Content-based', 'Compare genre vectors with a taste profile. Even a movie nobody has watched can be recommended.'],
+      hybrid: ['Hybrid', 'With no ratings, lean on popularity and content scores. As ratings pile up, raise the weight of the collaborative score.'],
+      shill: ['Fake ratings', 'A few fake accounts piling ratings onto one movie can flip the recommendation order.'],
+      netflix: ['Netflix Prize', 'In 2006 Netflix offered one million dollars to the team that cut its prediction error by 10%. A team won it in 2009.'],
+    },
+    qs: {
+      q_new: 'What do we recommend to someone who joined yesterday?',
+      q_harsh: 'How do we compare someone who rates harshly?',
+      q_similar: 'How do we find movies similar to this one?',
+      q_prize: 'In what year was the Netflix Prize won?',
+    },
+    s: {
+      title: 'RAG: finding material for a question',
+      k: 'chunks',
+      cut: 'cutoff',
+      none: 'none',
+      add: '+ Netflix chunk',
+      qvec: 'question vector',
+      docs: 'chunks and cosine',
+      prompt: 'prompt sent to the LLM',
+      sys: 'Answer only from the material below. If the answer is not there, say you do not know.',
+      doc: '[{i}] {t}: {x}',
+      q: 'Question: {q}',
+      empty: '(no material to send)',
+      n_top: 'The {k} chunk(s) with the highest cosine to the question vector go along with the question.',
+      n_new: 'The question never says “cold start”, yet the chunk with the closest meaning is found.',
+      n_junk: 'But even first place is only {v}. Unrelated chunks give the LLM material to make up a plausible answer.',
+      n_cut: 'No chunk passes the 0.5 cutoff. In that case the LLM is told to say it does not know.',
+      n_dropped: 'The {n} chunk(s) below the 0.5 cutoff are not sent.',
+      n_add: 'We only added one chunk, without retraining the model, and now the question can be answered.',
+    },
+  },
+  zh: {
+    axes: ['相似度', '用户', '物品', '评分尺度', '新来的', '特征', '混合', '风险', '比赛'],
+    docs: {
+      cos: ['余弦相似度', '用两个评分向量夹角的余弦，衡量口味有多接近同一个方向。'],
+      pearson: ['皮尔逊相关', '先减去各自的平均分再衡量。打分很严的人也能被公平比较。'],
+      user: ['基于用户', '对口味最相似的 k 个用户的评分，按相似度做加权平均。'],
+      item: ['基于物品', '找和我看过的电影相似的电影。电影之间的相似度表提前算好。'],
+      cold: ['冷启动', '一个评分都没有的新用户和新电影找不到邻居。'],
+      content: ['基于内容', '比较类型向量和口味画像。没人看过的新电影也能推荐。'],
+      hybrid: ['混合', '没有评分时依靠热门度和内容分数，评分多了就提高协同分数的比重。'],
+      shill: ['虚假评分', '几个假账号集中打分，就能让推荐顺序翻转。'],
+      netflix: ['Netflix 大奖赛', '2006 年 Netflix 悬赏 100 万美元，奖励把预测误差降低 10% 的团队，2009 年有团队获奖。'],
+    },
+    qs: {
+      q_new: '昨天刚注册的人该推荐什么？',
+      q_harsh: '打分很严的人怎么比较？',
+      q_similar: '怎么找和这部电影相似的电影？',
+      q_prize: 'Netflix 大奖赛的奖金是哪一年颁出的？',
+    },
+    s: {
+      title: 'RAG：为问题找资料',
+      k: '片段',
+      cut: '阈值',
+      none: '无',
+      add: '+ Netflix 片段',
+      qvec: '问题向量',
+      docs: '资料片段和余弦',
+      prompt: '交给 LLM 的提示词',
+      sys: '只根据下面的资料回答。资料里没有答案就回答不知道。',
+      doc: '[{i}] {t}：{x}',
+      q: '问题：{q}',
+      empty: '（没有可交的资料）',
+      n_top: '把和问题向量余弦最高的 {k} 个片段连同问题一起交出去。',
+      n_new: '问题里没有“冷启动”这个词，也能找到意思相近的片段。',
+      n_junk: '但第一名也只有 {v}。附上无关的片段，会成为 LLM 编造似是而非答案的材料。',
+      n_cut: '没有片段超过阈值 0.5。这时让它回答不知道。',
+      n_dropped: '低于阈值 0.5 的 {n} 个片段不交出去。',
+      n_add: '没有重新训练模型，只加了一个片段，现在就能回答了。',
+    },
+  },
+};
+const lang = Astro.currentLocale ?? defaultLang;
+const T = TEXT[lang] ?? TEXT.ko;
+const t = T.s;
+const DATA = {
+  axes: T.axes,
+  docs: DOC_IDS.map((d) => ({ id: d, title: T.docs[d][0], text: T.docs[d][1], vec: VEC[d] })),
+  qs: Q_IDS.map((q) => ({ id: q, text: T.qs[q], vec: VEC[q] })),
+};
+---
+
+<DpKit id={id} cls="aas-rag" title={t.title} strings={t} slide={slide} size={2.2}>
+  <Fragment slot="controls">
+    <span class="dx-lab">{t.k}</span>
+    {[1, 2, 3].map((k) => (
+      <button type="button" class:list={['dx-tab', k === 2 && 'is-on']} data-dx-tab="k" data-dx-val={String(k)}>
+        {k}
+      </button>
+    ))}
+    <span class="dx-sep"></span>
+    <span class="dx-lab">{t.cut}</span>
+    <button type="button" class="dx-tab is-on" data-dx-tab="cut" data-dx-val="0">{t.none}</button>
+    <button type="button" class="dx-tab" data-dx-tab="cut" data-dx-val="0.5">0.5</button>
+    <span class="dx-sep"></span>
+    <button type="button" class="dx-tab" data-dx="add">{t.add}</button>
+  </Fragment>
+  <div class="rg-qs" data-dx="data" data-rg={JSON.stringify(DATA)}>
+    {DATA.qs.map((q, i) => (
+      <button type="button" class:list={['dx-tab', 'rg-q', i === 0 && 'is-on']} data-dx-tab="q" data-dx-val={q.id}>
+        {q.text}
+      </button>
+    ))}
+  </div>
+  <div class="rg-qvec" data-dx="qvec"></div>
+  <div class="dx-row rg-row">
+    <div class="rg-side">
+      <div class="rg-cap">{t.docs}</div>
+      <div class="rg-list" data-dx="list"></div>
+    </div>
+    <div class="rg-side rg-right">
+      <div class="rg-cap">{t.prompt}</div>
+      <div class="rg-prompt" data-dx="prompt"></div>
+    </div>
+  </div>
+</DpKit>
+
+<script is:inline define:vars={{ id }}>
+  (() => {
+    const K = aasDp;
+    const { S, get, note, tabs } = K.root(id);
+    const D = JSON.parse(get('data').dataset.rg);
+    let q = D.qs[0].id;
+    let k = 2;
+    let cut = 0;
+    let added = false;
+    const cos = (a, b) => {
+      let d = 0, na = 0, nb = 0;
+      for (let i = 0; i < a.length; i++) {
+        d += a[i] * b[i];
+        na += a[i] * a[i];
+        nb += b[i] * b[i];
+      }
+      return d / Math.sqrt(na * nb);
+    };
+    function draw() {
+      const Q = D.qs.find((x) => x.id === q);
+      get('qvec').replaceChildren(
+        K.el('span', { cls: 'dx-lab' }, S.qvec),
+        ...Q.vec.flatMap((v, i) => (v ? [K.el('span', { cls: 'rg-chip' }, `${D.axes[i]} ${v}`)] : [])),
+      );
+      const docs = D.docs.filter((d) => added || d.id !== 'netflix');
+      const scored = docs.map((d) => ({ ...d, s: cos(Q.vec, d.vec) })).sort((a, b) => b.s - a.s);
+      const top = scored.slice(0, k);
+      const sent = top.filter((d) => d.s >= cut);
+      get('list').replaceChildren(
+        ...scored.map((d, r) => {
+          const inTop = r < k;
+          const ok = inTop && d.s >= cut;
+          const cls = `rg-item${ok ? ' is-sent' : inTop ? ' is-cut' : ''}${d.id === 'netflix' ? ' is-new' : ''}`;
+          return K.el(
+            'div',
+            { cls },
+            K.el('span', { cls: 'rg-name' }, d.title),
+            K.el('span', { cls: 'rg-bar' }, K.el('i', { style: `width:${d.s * 100}%` })),
+            K.el('b', { cls: 'dx-mono' }, d.s.toFixed(3)),
+          );
+        }),
+      );
+      get('prompt').replaceChildren(
+        K.el('div', { cls: 'rg-sys' }, S.sys),
+        ...(sent.length
+          ? sent.map((d, i) => K.el('div', { cls: 'rg-doc' }, K.fill(S.doc, { i: i + 1, t: d.title, x: d.text })))
+          : [K.el('div', { cls: 'rg-empty' }, S.empty)]),
+        K.el('div', { cls: 'rg-qq' }, K.fill(S.q, { q: Q.text })),
+      );
+      const lines = [];
+      if (!sent.length) lines.push(S.n_cut);
+      else {
+        lines.push(K.fill(S.n_top, { k: sent.length }));
+        if (top.length > sent.length) lines.push(K.fill(S.n_dropped, { n: top.length - sent.length }));
+        if (q === 'q_new') lines.push(S.n_new);
+        if (q === 'q_prize' && !added) lines.push(K.fill(S.n_junk, { v: scored[0].s.toFixed(3) }));
+        if (q === 'q_prize' && added) lines.push(S.n_add);
+      }
+      K.lines(note, ...lines);
+    }
+    tabs('q', (v) => ((q = v), draw()));
+    tabs('k', (v) => ((k = Number(v)), draw()));
+    tabs('cut', (v) => ((cut = Number(v)), draw()));
+    get('add').addEventListener('click', () => {
+      added = !added;
+      get('add').classList.toggle('is-on', added);
+      draw();
+    });
+    draw();
+  })();
+</script>
+
+<style is:global>
+  .aas-rag .rg-qs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35em;
+  }
+  .aas-rag .rg-q {
+    font-size: 0.78em;
+  }
+  .aas-rag .rg-qvec {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3em;
+    align-items: center;
+    margin: 0.5em 0 0.6em;
+  }
+  .aas-rag .rg-chip {
+    padding: 0.05em 0.5em;
+    font-size: 0.72em;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--aas-role-focus) 20%, var(--aas-bg));
+    border: 1px solid var(--aas-role-focus);
+  }
+  .aas-rag .rg-row {
+    align-items: flex-start;
+  }
+  .aas-rag .rg-side {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2em;
+    min-width: 0;
+  }
+  .aas-rag .rg-right {
+    flex: 1;
+  }
+  .aas-rag .rg-cap {
+    margin-bottom: 0.2em;
+    font-size: 0.75em;
+    font-weight: 700;
+  }
+  .aas-rag .rg-item {
+    display: grid;
+    grid-template-columns: 9.6em 6.5em 3.2em;
+    gap: 0.5em;
+    align-items: center;
+    padding: 0 0.3em;
+    font-size: 0.75em;
+    line-height: 1.55;
+    border-radius: 0.3em;
+    color: var(--aas-muted);
+  }
+  .aas-rag .rg-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .aas-rag .rg-item b {
+    text-align: right;
+  }
+  .aas-rag .rg-item.is-sent {
+    color: var(--aas-text);
+    font-weight: 700;
+    background: color-mix(in srgb, var(--aas-role-eval) 16%, var(--aas-bg));
+  }
+  .aas-rag .rg-item.is-cut {
+    color: var(--aas-text);
+    text-decoration: line-through;
+    text-decoration-color: var(--aas-role-guard);
+  }
+  .aas-rag .rg-item.is-new .rg-name::before {
+    content: '+ ';
+    color: var(--aas-role-eval);
+  }
+  .aas-rag .rg-bar {
+    display: block;
+    height: 0.7em;
+    border-radius: 0.3em;
+    background: var(--dx-soft);
+    border: 1px solid var(--dx-line);
+    overflow: hidden;
+  }
+  .aas-rag .rg-bar i {
+    display: block;
+    height: 100%;
+    background: var(--aas-role-model);
+    transition: width 0.25s;
+  }
+  .aas-rag .rg-item.is-sent .rg-bar i {
+    background: var(--aas-role-eval);
+  }
+  .aas-rag .rg-prompt {
+    padding: 0.5em 0.7em;
+    font-size: 0.72em;
+    line-height: 1.5;
+    border: 1px solid var(--dx-line);
+    border-radius: 0.5em;
+    background: var(--aas-bg);
+  }
+  .aas-rag .rg-prompt > div {
+    margin: 0 0 0.35em;
+  }
+  .aas-rag .rg-prompt > div:last-child {
+    margin: 0;
+  }
+  .aas-rag .rg-sys {
+    color: var(--aas-muted);
+  }
+  .aas-rag .rg-doc {
+    padding-left: 0.5em;
+    border-left: 3px solid var(--aas-role-eval);
+  }
+  .aas-rag .rg-empty {
+    color: var(--aas-role-guard);
+  }
+  .aas-rag .rg-qq {
+    font-weight: 700;
+  }
+</style>

@@ -1,6 +1,6 @@
 ---
 title: "主题 15. 推荐系统（附加）"
-description: "填补评分矩阵空格的协同过滤（基于用户、基于物品），按物品特征挑选的基于内容的过滤，两种方式的局限与混合方式。考试范围之外的附加材料"
+description: "填补评分矩阵空格的协同过滤（基于用户、基于物品），按物品特征挑选的基于内容的过滤，两种方式的局限与混合方式，以及从电影向量到 RAG 和向量检索。考试范围之外的附加材料"
 date: "主题 15 · v3"
 order: 15
 transition: none
@@ -29,6 +29,9 @@ import ShillingDemo from '@components/ShillingDemo.astro';
 import FilterBubbleDemo from '@components/FilterBubbleDemo.astro';
 import SwitchHybridDemo from '@components/SwitchHybridDemo.astro';
 import MatrixFactorDemo from '@components/MatrixFactorDemo.astro';
+import MovieVectorDemo from '@components/MovieVectorDemo.astro';
+import RagDemo from '@components/RagDemo.astro';
+import VectorSearchDemo from '@components/VectorSearchDemo.astro';
 
 {/* 幻灯片写作规则遵循 docs/writing-rules.md 的"幻灯片规则"。
     数字与实验代码（topic-15-recommendation）的运行结果一致。 */}
@@ -715,6 +718,104 @@ $$
 
 </Slide>
 
+<Slide class="center">
+
+## 参考. 从电影向量到 RAG
+::sub[找相似的东西，也是 AI 智能体查找资料的方法]
+
+</Slide>
+
+<Slide>
+
+#### 电影也是向量
+::sub[评分矩阵的一列就是一部电影 · 电影 × 电影余弦表就是“相似电影”列表]
+
+| 电影向量 | 轴 | 怎么得到 | 新电影 M7 |
+| --- | --- | --- | --- |
+| 评分列 | 5 个用户 | 收集得到的评分 | 没有向量 |
+| 类型 | 4 个类型 | 由人规定 | 马上就有 |
+| 隐藏因子 | K 个 | 从评分中学习 | 没有向量 |
+| 嵌入 | 数百到数千个 | 模型从简介中学习 | 马上就有 |
+
+- 基于物品把电影看成评分列，基于内容把电影看成类型。
+- 不管用哪种向量，**找最近的**都是一样的余弦前 k 个。
+
+</Slide>
+
+<Slide>
+
+### 动手试试：电影 × 电影
+::sub[换一种向量，邻居就变了 · 评分列里新电影 M7 没有方向]
+
+<MovieVectorDemo slide />
+
+</Slide>
+
+<Slide>
+
+#### RAG：找到再附上
+::sub[Retrieval-Augmented Generation · 检索增强生成]
+
+- **LLM 不知道训练之后的事，也不知道我们的课程资料。**
+- **所以回答之前，先找资料附在问题上。**
+  1. 把资料切成片段，提前为每个片段保存嵌入向量。
+  2. 用同一个模型把问题也变成向量。
+  3. 选出余弦最高的 k 个片段。
+  4. 和问题一起放进提示词，让 LLM 回答。
+- **智能体把这个检索当作工具，需要时自己调用。**
+
+</Slide>
+
+<Slide>
+
+#### 推荐和 RAG 是同一种计算
+::sub[选出最近的 k 个向量]
+
+| 推荐 | RAG |
+| --- | --- |
+| 电影 | 资料片段 |
+| 电影向量 | 片段的嵌入 |
+| 我的口味画像 | 问题向量 |
+| 展示余弦前 N 部 | 把余弦前 k 个片段附进提示词 |
+| 混合：协同 + 内容 | 混合检索：关键词匹配 + 向量 |
+
+- 嵌入来自文本本身，所以接近**基于内容**的过滤。
+  - 新资料一放进去就能被找到，只是相似却无关的片段混进来的弱点也一样。
+
+</Slide>
+
+<Slide>
+
+### 动手试试：为问题找资料
+::sub[这里的嵌入是手工定的 9 个轴 · 真实模型学习数百到数千个轴，但挑选的计算相同]
+
+<RagDemo slide />
+
+</Slide>
+
+<Slide>
+
+#### 如果资料有一百万个片段
+::sub[向量检索也是算法问题]
+
+- **每个问题都和所有片段比较，需要 $$O(n \cdot d)$$。**
+  - 用大小为 k 的堆，在 $$O(n \log k)$$ 内选出前 k 个。
+  - $$n$$ = 一百万、$$d$$ = 1,000 时，光乘法就有 10 亿次。
+- **近似最近邻（ANN）会漏掉几个答案，但快得多。**
+  - IVF：提前分成若干桶，只看最近的桶。
+  - HNSW：沿着连接邻居的图，向查询点走过去。
+
+</Slide>
+
+<Slide>
+
+### 动手试试：只翻最近的桶
+::sub[点击图片移动查询点 · 靠近桶边界时会漏掉正确答案]
+
+<VectorSearchDemo slide />
+
+</Slide>
+
 <Slide>
 
 ## 要带走的
@@ -728,6 +829,6 @@ $$
    - 能解决新物品，解决不了新用户。
 5. **混合方式把两种分数混合，填补空隙。**
 6. **推荐会改变人，也会被人欺骗。**
-   - 只推相似的会让口味变窄，假评分会让它摇摆。
+7. **找相似的东西，和 RAG 查找资料是同一种计算。**
 
 </Slide>

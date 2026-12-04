@@ -1,6 +1,6 @@
 ---
 title: "Topic 15. Recommender Systems (bonus)"
-description: "Collaborative filtering (user-based and item-based) that fills the blanks of a rating matrix, content-based filtering that picks by item features, where each falls short, and hybrids. Bonus material, outside the exam scope"
+description: "Collaborative filtering (user-based and item-based) that fills the blanks of a rating matrix, content-based filtering that picks by item features, where each falls short, hybrids, and from movie vectors to RAG and vector search. Bonus material, outside the exam scope"
 date: "Topic 15 · v3"
 order: 15
 transition: none
@@ -29,6 +29,9 @@ import ShillingDemo from '@components/ShillingDemo.astro';
 import FilterBubbleDemo from '@components/FilterBubbleDemo.astro';
 import SwitchHybridDemo from '@components/SwitchHybridDemo.astro';
 import MatrixFactorDemo from '@components/MatrixFactorDemo.astro';
+import MovieVectorDemo from '@components/MovieVectorDemo.astro';
+import RagDemo from '@components/RagDemo.astro';
+import VectorSearchDemo from '@components/VectorSearchDemo.astro';
 
 {/* Slide-writing rules follow the "slide rules" in docs/writing-rules.md.
     Numbers match the practice code (topic-15-recommendation) exactly. */}
@@ -715,6 +718,104 @@ $$
 
 </Slide>
 
+<Slide class="center">
+
+## Reference. From movie vectors to RAG
+::sub[Finding similar things is also how an AI agent finds material]
+
+</Slide>
+
+<Slide>
+
+#### A movie is a vector too
+::sub[One column of the rating matrix is one movie · the movie × movie cosine table is the "similar movies" list]
+
+| Movie vector | Axes | How it is made | New movie M7 |
+| --- | --- | --- | --- |
+| Rating column | 5 users | Collect the ratings it got | No vector |
+| Genre | 4 genres | Set by people | Ready at once |
+| Latent factors | K | Learned from ratings | No vector |
+| Embedding | Hundreds to thousands | Learned by a model from its synopsis | Ready at once |
+
+- Item-based filtering sees a movie as its rating column, content-based as its genres.
+- Whatever the vector, **finding the nearest** is the same top-k by cosine.
+
+</Slide>
+
+<Slide>
+
+### Try it: movie × movie
+::sub[Change the vector and the neighbors change · the rating column gives the new movie M7 no direction]
+
+<MovieVectorDemo slide />
+
+</Slide>
+
+<Slide>
+
+#### RAG: find it, then attach it
+::sub[Retrieval-Augmented Generation]
+
+- **An LLM does not know what happened after training, or our course material.**
+- **So before answering, we find material and attach it to the question.**
+  1. Split the material into chunks and store an embedding vector for each in advance.
+  2. Turn the question into a vector with the same model.
+  3. Pick the k chunks with the highest cosine.
+  4. Put them in the prompt with the question and let the LLM answer.
+- **An agent keeps this search as a tool and calls it when it decides it needs to.**
+
+</Slide>
+
+<Slide>
+
+#### Recommendation and RAG are the same computation
+::sub[Pick the k nearest vectors]
+
+| Recommendation | RAG |
+| --- | --- |
+| Movie | Chunk of material |
+| Movie vector | Chunk embedding |
+| My taste profile | Question vector |
+| Show the top N movies by cosine | Attach the top k chunks by cosine to the prompt |
+| Hybrid: collaborative + content | Hybrid search: keyword match + vector |
+
+- Embeddings come from the text itself, so they are close to **content-based** filtering.
+  - New material is found as soon as it is added, and the weakness is the same: merely similar chunks slip in.
+
+</Slide>
+
+<Slide>
+
+### Try it: finding material for a question
+::sub[The embedding here is 9 hand-made axes · real models learn hundreds to thousands, but the picking is the same]
+
+<RagDemo slide />
+
+</Slide>
+
+<Slide>
+
+#### A million chunks
+::sub[Vector search is an algorithm problem too]
+
+- **Comparing every chunk for each question costs $$O(n \cdot d)$$.**
+  - A heap of size k picks the top k in $$O(n \log k)$$.
+  - With $$n$$ = one million and $$d$$ = 1,000, that is a billion multiplications.
+- **Approximate nearest neighbor (ANN) search misses a few answers but is far faster.**
+  - IVF: split into buckets in advance and look only in the nearest buckets.
+  - HNSW: walk a graph of linked neighbors toward the query.
+
+</Slide>
+
+<Slide>
+
+### Try it: search only the nearest buckets
+::sub[Click the picture to move the query · near a bucket border, true neighbors get missed]
+
+<VectorSearchDemo slide />
+
+</Slide>
+
 <Slide>
 
 ## What to keep
@@ -728,6 +829,6 @@ $$
    - It handles new items but not new users.
 5. **Hybrids mix the two scores to fill the gaps.**
 6. **Recommendations change people, and people can fool them.**
-   - Showing only the similar narrows taste, and fake ratings sway it.
+7. **Finding similar things is the same computation RAG uses to find material.**
 
 </Slide>
