@@ -1,0 +1,396 @@
+---
+// 새로 온 사람에게서 평점이 쌓일수록 추천 방법이 바뀌는 것을 보는 데모. 하이브리드의 "전환"이다.
+//
+// 예제 1의 B, C, D, E는 그대로 두고, A가 막 가입해 평점을 하나씩 남긴다고 본다. 걸음마다
+// A의 실제 평점을 M1 5 → M2 5 → M4 4 → M5 2 순서로 하나씩 더한다. 칸을 눌러 직접 바꿀 수도 있다.
+//   평점 0개      인기순: 다른 사람 평균 평점 ÷ 5 (아무도 안 본 M7은 뺀다)
+//   이웃이 없으면  콘텐츠만: 프로필 코사인 (예제 2)
+//   이웃이 있으면  α · cf + (1 - α) · content, α = n / (n + 3) (n은 A가 남긴 평점 수)
+// cf는 피어슨, 0보다 큰 이웃 k = 3명의 가중 평균 ÷ 5. 평점이 하나나 둘이면 평균을 뺀 값이 거의
+// 0이라 피어슨을 잴 수 없다. 셋째 평점에서 C(1.000), B(0.500), D(0.500)가 이웃이 되는데 D는
+// 실제로는 반대 취향이다. 넷째 평점에서 C와 B로 바로잡힌다(실습 코드의 A와 같다).
+//   0개 M1 0.700, M3 0.700 / 1개 M7 0.816 / 2개 M7 0.707 / 3개 M7 0.792, M3 0.714 /
+//   4개 M3 0.854, M7 0.764, M6 0.257
+import { defaultLang } from 'stack-site-builder/i18n/ui';
+import DpKit from './DpKit.astro';
+import RecMovieKey from './RecMovieKey.astro';
+import { FEATURES, RATINGS } from './recData';
+
+interface Props {
+  slide?: boolean;
+}
+const { slide = false } = Astro.props;
+const id = `sw-${Math.random().toString(36).slice(2, 9)}`;
+
+const STRINGS: Record<string, Record<string, string>> = {
+  ko: {
+    title: '새로 온 사람에서 단골까지',
+    mine: 'A의 평점',
+    others: '다른 사람',
+    nb: '이웃',
+    none: '없음',
+    mode: '방법',
+    m_pop: '인기순',
+    m_content: '콘텐츠만',
+    m_mix: '섞기 α = {a}',
+    cf: '협업',
+    content: '콘텐츠',
+    pop: '인기',
+    s0: 'A는 막 가입해 평점이 하나도 없습니다. 프로필도 이웃도 없으니 다른 사람들의 평균 평점이 높은 영화부터 보여 줍니다.',
+    s_add: 'A가 {m}에 {r}점을 줬습니다.',
+    s_content: '평점이 {n}개라 프로필은 생겼지만, 평균을 빼면 거의 0이라 피어슨으로 이웃을 잴 수 없습니다. 콘텐츠 점수만 씁니다.',
+    s_mix: '평점 {n}개로 이웃 {list}(이/가) 생겼습니다. 협업 점수를 α = {n}/({n}+3) = {a}만큼 섞습니다.',
+    s_d: 'D는 실제로는 A와 반대 취향인데, 평점이 적어 이웃으로 잡혔습니다.',
+    s_top: '1위는 {m}입니다.',
+    hint: '칸을 누르면 A의 평점이 0→1→…→5로 바뀝니다.',
+  },
+  en: {
+    title: 'From newcomer to regular',
+    mine: 'A’s ratings',
+    others: 'others',
+    nb: 'neighbors',
+    none: 'none',
+    mode: 'method',
+    m_pop: 'popularity',
+    m_content: 'content only',
+    m_mix: 'mix α = {a}',
+    cf: 'collab',
+    content: 'content',
+    pop: 'popular',
+    s0: 'A has just signed up and has no ratings. With no profile and no neighbors, we show the movies with the highest average rating from others.',
+    s_add: 'A gave {m} a {r}.',
+    s_content: 'With {n} rating(s) there is a profile, but after subtracting the mean almost nothing is left, so Pearson cannot find neighbors. We use the content score only.',
+    s_mix: 'With {n} ratings, A has neighbors {list}. We mix in the collaborative score with α = {n}/({n}+3) = {a}.',
+    s_d: 'D actually has the opposite taste, but with so few ratings D got in as a neighbor.',
+    s_top: 'First place is {m}.',
+    hint: 'Click a cell to change A’s rating 0→1→…→5.',
+  },
+  zh: {
+    title: '从新用户到老用户',
+    mine: 'A 的评分',
+    others: '其他人',
+    nb: '邻居',
+    none: '无',
+    mode: '方法',
+    m_pop: '按热门',
+    m_content: '只看内容',
+    m_mix: '混合 α = {a}',
+    cf: '协同',
+    content: '内容',
+    pop: '热门',
+    s0: 'A 刚注册，一个评分也没有。没有画像也没有邻居，所以先给出其他人平均分高的电影。',
+    s_add: 'A 给 {m} 打了 {r} 分。',
+    s_content: '有 {n} 个评分，画像有了，但减去平均后几乎为 0，皮尔逊找不到邻居。只用内容分数。',
+    s_mix: '有 {n} 个评分，出现了邻居 {list}。按 α = {n}/({n}+3) = {a} 混入协同分数。',
+    s_d: 'D 其实和 A 口味相反，只因评分太少才被当成邻居。',
+    s_top: '第一名是 {m}。',
+    hint: '点击格子，A 的评分按 0→1→…→5 变化。',
+  },
+};
+const lang = Astro.currentLocale ?? defaultLang;
+const t = STRINGS[lang] ?? STRINGS.ko;
+const data = { R: RATINGS, F: FEATURES, order: [[0, 5], [1, 5], [3, 4], [4, 2]] };
+---
+
+<DpKit id={id} cls="aas-switch-hybrid" title={t.title} strings={t} slide={slide} steps size={2.4}>
+  <div class="dx-row sw-row">
+    <div class="sw-main">
+      <div class="sw-grid" data-dx="grid" data-sw={JSON.stringify(data)}></div>
+      <div class="sw-mode" data-dx="mode"></div>
+      <div class="sw-list" data-dx="list"></div>
+    </div>
+    <RecMovieKey items={7} />
+  </div>
+</DpKit>
+
+<script is:inline define:vars={{ id }}>
+  (() => {
+    const K = aasDp;
+    const { root, S, get, note } = K.root(id);
+    const D = JSON.parse(get('grid').dataset.sw);
+    const others = D.R.slice(1);
+    const ITEMS = D.F.length;
+    let mine = [0, 0, 0, 0, 0, 0];
+    let last = null;
+    const cosine = (a, b) => {
+      let d = 0, x = 0, y = 0;
+      for (let i = 0; i < a.length; i++) {
+        d += a[i] * b[i];
+        x += a[i] * a[i];
+        y += b[i] * b[i];
+      }
+      return x === 0 || y === 0 ? 0 : d / Math.sqrt(x * y);
+    };
+    function pearson(a, b) {
+      const c = [];
+      for (let i = 0; i < a.length; i++) if (a[i] > 0 && b[i] > 0) c.push(i);
+      if (!c.length) return 0;
+      const ma = c.reduce((s, i) => s + a[i], 0) / c.length;
+      const mb = c.reduce((s, i) => s + b[i], 0) / c.length;
+      let num = 0, da = 0, db = 0;
+      for (const i of c) {
+        num += (a[i] - ma) * (b[i] - mb);
+        da += (a[i] - ma) ** 2;
+        db += (b[i] - mb) ** 2;
+      }
+      return da === 0 || db === 0 ? 0 : num / Math.sqrt(da * db);
+    }
+    function solve() {
+      const n = mine.filter((x) => x > 0).length;
+      const r7 = [...mine, 0];
+      const prof = [0, 0, 0, 0];
+      D.F.forEach((f, i) => {
+        if (r7[i]) f.forEach((x, j) => (prof[j] += (r7[i] - 3) * x));
+      });
+      const sim = others.map((row) => pearson(mine, row));
+      const nb = [];
+      while (nb.length < 3) {
+        let best = -1;
+        sim.forEach((s, v) => {
+          if (nb.includes(v) || s <= 0) return;
+          if (best < 0 || s > sim[best]) best = v;
+        });
+        if (best < 0) break;
+        nb.push(best);
+      }
+      const cf = (i) => {
+        if (i >= 6) return null;
+        let num = 0, den = 0;
+        for (const v of nb)
+          if (others[v][i] > 0) {
+            num += sim[v] * others[v][i];
+            den += sim[v];
+          }
+        return den === 0 ? null : num / den / 5;
+      };
+      const pop = (i) => {
+        if (i >= 6) return null;
+        const xs = others.map((r) => r[i]).filter((x) => x > 0);
+        return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length / 5 : null;
+      };
+      const mode = n === 0 ? 'pop' : nb.length ? 'mix' : 'content';
+      const alpha = n / (n + 3);
+      const rows = [];
+      for (let i = 0; i < ITEMS; i++) {
+        if (r7[i] > 0) continue;
+        if (mode === 'pop') {
+          const p = pop(i);
+          rows.push({ i, pop: p, cf: null, ct: null, s: p });
+          continue;
+        }
+        const ct = cosine(prof, D.F[i]);
+        const c = mode === 'mix' ? cf(i) : null;
+        rows.push({ i, pop: null, cf: c, ct, s: c === null ? ct : alpha * c + (1 - alpha) * ct });
+      }
+      const ranked = rows.filter((r) => r.s !== null).sort((a, b) => b.s - a.s + 0 || a.i - b.i);
+      const rest = rows.filter((r) => r.s === null);
+      return { n, sim, nb, mode, alpha, ranked, rest };
+    }
+    function draw() {
+      const { n, sim, nb, mode, alpha, ranked, rest } = solve();
+      const cell = (txt, cls, on) => K.el(on ? 'button' : 'span', { cls: `dx-cell ${cls || ''}`, type: on ? 'button' : undefined, on: on ? { click: on } : undefined }, txt);
+      const grid = [K.el('span', {}), ...[1, 2, 3, 4, 5, 6].map((i) => cell(`M${i}`, 'is-head')), cell(S.nb, 'is-head')];
+      grid.push(K.el('span', { cls: 'sw-who is-a' }, 'A'));
+      mine.forEach((x, i) =>
+        grid.push(
+          cell(x ? String(x) : '·', `sw-edit${x ? ' is-done' : ''}${last === i ? ' is-now' : ''}`, () => {
+            mine[i] = (mine[i] + 1) % 6;
+            last = i;
+            draw();
+          }),
+        ),
+      );
+      grid.push(K.el('span', {}));
+      others.forEach((row, v) => {
+        const on = nb.includes(v);
+        grid.push(K.el('span', { cls: `sw-who${on ? ' is-nb' : ''}` }, 'BCDE'[v]));
+        row.forEach((x) => grid.push(cell(String(x), on ? 'is-ref' : 'sw-dim')));
+        const sv = n >= 1 && sim[v] !== 0 ? sim[v].toFixed(3) : '';
+        grid.push(cell(sv, `sw-sim${sv ? '' : ' is-head'}${on ? ' is-done' : ''}`));
+      });
+      get('grid').replaceChildren(...grid);
+      const mtxt = mode === 'pop' ? S.m_pop : mode === 'content' ? S.m_content : K.fill(S.m_mix, { a: alpha.toFixed(3) });
+      get('mode').replaceChildren(K.el('span', { cls: 'dx-lab' }, S.mode), K.el('b', { cls: `sw-badge is-${mode}` }, mtxt));
+      const bar = (r) => {
+        const segs =
+          mode === 'pop'
+            ? [['pop', r.pop]]
+            : r.cf === null
+              ? [['ct', r.ct]]
+              : [['cf', alpha * r.cf], ['ct', (1 - alpha) * r.ct]];
+        return K.el('span', { cls: 'sw-track' }, segs.map(([c, w]) => K.el('i', { cls: `sw-${c}`, style: `width:${Math.max(0, w) * 100}%` })));
+      };
+      const line = (r, k) =>
+        K.el(
+          'div',
+          { cls: `sw-line${k === 0 ? ' is-top' : ''}` },
+          K.el('span', { cls: 'sw-rank' }, k === null ? '' : `#${k + 1}`),
+          K.el('b', {}, `M${r.i + 1}`),
+          r.s === null ? K.el('span', { cls: 'sw-track is-none' }) : bar(r),
+          K.el('span', { cls: 'sw-val dx-mono' }, r.s === null ? '-' : r.s.toFixed(3)),
+        );
+      get('list').replaceChildren(
+        K.el(
+          'div',
+          { cls: 'sw-legend' },
+          mode === 'pop' ? [K.el('i', { cls: 'sw-pop' }), S.pop] : [K.el('i', { cls: 'sw-cf' }), S.cf, K.el('i', { cls: 'sw-ct' }), S.content],
+        ),
+        ...ranked.map((r, k) => line(r, k)),
+        ...rest.map((r) => line(r, null)),
+      );
+      const top = ranked[0] ? `M${ranked[0].i + 1}` : '-';
+      const lines = [];
+      if (last !== null && mine[last]) lines.push(K.fill(S.s_add, { m: `M${last + 1}`, r: mine[last] }));
+      if (mode === 'pop') lines.push(S.s0);
+      else if (mode === 'content') lines.push(K.fill(S.s_content, { n }));
+      else {
+        lines.push(K.fill(S.s_mix, { n, list: nb.map((v) => 'BCDE'[v]).join('·'), a: alpha.toFixed(3) }));
+        if (nb.includes(2)) lines.push(S.s_d);
+      }
+      lines.push(K.fill(S.s_top, { m: top }));
+      K.lines(note, ...lines);
+    }
+    K.stepper(root, {
+      count: () => D.order.length,
+      draw: (w) => {
+        mine = [0, 0, 0, 0, 0, 0];
+        D.order.slice(0, w).forEach(([i, r]) => (mine[i] = r));
+        last = w ? D.order[w - 1][0] : null;
+        draw();
+      },
+      ms: 1500,
+    }).go(0);
+  })();
+</script>
+
+<style is:global>
+  .aas-switch-hybrid .sw-row {
+    align-items: flex-start;
+  }
+  .aas-switch-hybrid .sw-main {
+    display: grid;
+    grid-template-columns: auto minmax(14em, 1fr);
+    gap: 0.5em 1.2em;
+    align-items: start;
+  }
+  .aas-switch-hybrid .sw-grid {
+    grid-row: span 2;
+    display: grid;
+    grid-template-columns: auto repeat(6, auto) auto;
+    gap: 0.2em 0.25em;
+    align-items: center;
+  }
+  .aas-switch-hybrid .sw-grid .dx-cell {
+    min-width: 2.1em;
+    height: 1.6em;
+  }
+  .aas-switch-hybrid .sw-edit {
+    cursor: pointer;
+    font: inherit;
+  }
+  .aas-switch-hybrid .sw-edit:hover {
+    border-color: var(--aas-accent);
+  }
+  .aas-switch-hybrid .sw-dim {
+    color: var(--aas-muted);
+  }
+  .aas-switch-hybrid .sw-sim {
+    min-width: 3.8em !important;
+    font-size: 0.78em;
+  }
+  .aas-switch-hybrid .sw-who {
+    padding-right: 0.3em;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: var(--aas-muted);
+  }
+  .aas-switch-hybrid .sw-who.is-a {
+    color: var(--aas-role-focus);
+  }
+  .aas-switch-hybrid .sw-who.is-nb {
+    color: var(--aas-role-eval);
+  }
+  .aas-switch-hybrid .sw-mode {
+    display: flex;
+    gap: 0.6em;
+    align-items: center;
+  }
+  .aas-switch-hybrid .sw-badge {
+    padding: 0.1em 0.6em;
+    border-radius: 999px;
+    font-size: 0.85em;
+    border: 1.5px solid var(--aas-role-model);
+    background: color-mix(in srgb, var(--aas-role-model) 14%, var(--aas-bg));
+  }
+  .aas-switch-hybrid .sw-badge.is-pop {
+    border-color: var(--aas-role-trace);
+    background: color-mix(in srgb, var(--aas-role-trace) 25%, var(--aas-bg));
+  }
+  .aas-switch-hybrid .sw-badge.is-content {
+    border-color: var(--aas-role-source);
+    background: color-mix(in srgb, var(--aas-role-source) 18%, var(--aas-bg));
+  }
+  .aas-switch-hybrid .sw-list {
+    display: grid;
+    gap: 0.2em;
+  }
+  .aas-switch-hybrid .sw-legend {
+    display: flex;
+    gap: 0.35em;
+    align-items: center;
+    font-size: 0.72em;
+    color: var(--aas-muted);
+  }
+  .aas-switch-hybrid .sw-legend i {
+    display: inline-block;
+    width: 0.85em;
+    height: 0.85em;
+    margin-left: 0.5em;
+    border-radius: 0.2em;
+  }
+  .aas-switch-hybrid .sw-line {
+    display: grid;
+    grid-template-columns: 2em 2.2em 1fr 3.4em;
+    gap: 0.4em;
+    align-items: center;
+    font-size: 0.85em;
+  }
+  .aas-switch-hybrid .sw-rank {
+    color: var(--aas-muted);
+    font-family: var(--aas-mono, monospace);
+    font-size: 0.85em;
+  }
+  .aas-switch-hybrid .sw-line.is-top .sw-rank,
+  .aas-switch-hybrid .sw-line.is-top .sw-val {
+    color: var(--aas-role-focus);
+    font-weight: 700;
+  }
+  .aas-switch-hybrid .sw-val {
+    text-align: right;
+  }
+  .aas-switch-hybrid .sw-track {
+    display: flex;
+    height: 1em;
+    border-radius: 0.3em;
+    background: var(--dx-soft);
+    border: 1px solid var(--dx-line);
+    overflow: hidden;
+  }
+  .aas-switch-hybrid .sw-track.is-none {
+    border-style: dashed;
+  }
+  .aas-switch-hybrid .sw-track i {
+    display: block;
+    height: 100%;
+    transition: width 0.3s;
+  }
+  .aas-switch-hybrid .sw-cf {
+    background: var(--aas-role-model);
+  }
+  .aas-switch-hybrid .sw-ct {
+    background: var(--aas-role-source);
+  }
+  .aas-switch-hybrid .sw-pop {
+    background: var(--aas-role-trace);
+  }
+</style>

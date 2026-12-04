@@ -1,5 +1,5 @@
 ---
-// 주제 14의 새 데모와 그림이 함께 쓰는 뼈대.
+// 주제 14·15의 새 데모와 그림이 함께 쓰는 뼈대.
 //
 // 막대 줄(제목, 참고, 걸음 단추), 본문 자리, 아래 설명 줄과 공통 모양을 여기 한 곳에서
 // 정한다. 데모는 본문 DOM과 상태만 책임진다. 스크립트 도우미는 window.aasDp에 한 번만
@@ -7,6 +7,7 @@
 //
 //   aasDp.root(id, strings)   { root, S, get, note }
 //   aasDp.el / aasDp.svg      요소 만들기
+//   aasDp.fill(tpl, vars)     {이름} 채우기. 한국어 조사 '(을/를)'는 앞 글자에 맞춰 고른다.
 //   aasDp.stepper(root, o)    뒤로·한 걸음·자동 재생·끝으로·처음으로
 //
 // 색의 뜻은 주제 14의 다른 데모와 같다. 주황(focus) = 지금 칸, 파랑(model) = 참조하는 칸,
@@ -61,7 +62,21 @@ const b = BTN[lang] ?? BTN.ko;
       };
       const el = build((t) => document.createElement(t));
       const svg = build((t) => document.createElementNS(NS, t));
-      const fill = (tpl, vars) => tpl.replace(/\{(\w+)\}/g, (_, k) => vars[k]);
+      /* 한국어 조사: '(을/를)'처럼 적으면 바로 앞 글자의 받침으로 고른다. 닫는 따옴표·괄호는
+         건너뛰고 본다. 숫자는 읽는 소리로 본다(3 삼, 5 오). 받침 번호 8은 ㄹ이라 '로'를 쓴다. */
+      const jong = (ch) => {
+        const c = ch.charCodeAt(0);
+        if (c >= 0xac00 && c <= 0xd7a3) return (c - 0xac00) % 28;
+        if (/[0-9]/.test(ch)) return [21, 8, 0, 16, 0, 0, 1, 8, 8, 0][+ch];
+        return /[lmnr]/i.test(ch) ? 4 : 0;
+      };
+      const josa = (text) =>
+        text.replace(/([^\s」』"'()\]])([」』"')\]]*)\((을|이|은|과|으로)\/(를|가|는|와|로)\)/g, (_, ch, close, a, b) => {
+          const j = jong(ch);
+          const pickA = a === '으로' ? j !== 0 && j !== 8 : j !== 0;
+          return ch + close + (pickA ? a : b);
+        });
+      const fill = (tpl, vars) => josa(tpl.replace(/\{(\w+)\}/g, (_, k) => vars[k]));
       /* 설명은 문장마다 줄을 바꾼다. 마침표 뒤 공백, 또는 중국어 마침표 뒤에서 끊는다. */
       const lines = (node, ...texts) => {
         const all = texts

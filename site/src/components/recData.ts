@@ -32,15 +32,15 @@ export const GENRE_NAMES: Record<string, string[]> = {
 };
 
 export const MOVIE_TITLES: Record<string, string[]> = {
-  ko: ['범죄도시 3', '탑건: 매버릭', '아바타: 물의 길', '스파이더맨: 노 웨이 홈', '엘리멘탈', '서울의 봄', '새 어벤져스'],
+  ko: ['범죄도시 4', 'F1 더 무비', '아바타: 불과 재', '스파이더맨: 브랜드 뉴 데이', '인사이드 아웃 2', '왕과 사는 남자', '어벤져스: 둠스데이'],
   en: [
-    'The Roundup: No Way Out',
-    'Top Gun: Maverick',
-    'Avatar: The Way of Water',
-    'Spider-Man: No Way Home',
-    'Elemental',
-    '12.12: The Day',
-    'the new Avengers',
+    'The Roundup: Punishment',
+    'F1 The Movie',
+    'Avatar: Fire and Ash',
+    'Spider-Man: Brand New Day',
+    'Inside Out 2',
+    "The King's Warden",
+    'Avengers: Doomsday',
   ],
-  zh: ['犯罪都市3', '壮志凌云：独行侠', '阿凡达：水之道', '蜘蛛侠：英雄无归', '疯狂元素城', '首尔之春', '新复仇者联盟'],
+  zh: ['犯罪都市4', 'F1：狂飙飞车', '阿凡达：火与烬', '蜘蛛侠：崭新之日', '头脑特工队2', '与王同住的男人', '复仇者联盟5：毁灭之日'],
 };

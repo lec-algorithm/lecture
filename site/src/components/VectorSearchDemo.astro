@@ -1,0 +1,307 @@
+---
+// 벡터가 많을 때 가장 가까운 k개를 빨리 찾는 법(근사 최근접 이웃, ANN) 가운데 IVF를 보는 데모.
+//
+// 점 240개를 미리 k-평균으로 묶음 8개로 나눠 둔다(색인). 질문이 오면 묶음 중심 8개와만 먼저
+// 거리를 재고, 가까운 묶음 p개 안의 점만 비교한다. "전부"는 240개를 모두 잰다(정확한 검색).
+// 그림을 누르면 질문이 옮겨 간다. 점과 묶음은 LCG(씨앗 15)로 만들어 매번 같다.
+//   기본 질문 (0.30, 0.25)   p = 1: 계산 25번, 정답 5개 중 1개 · p = 2: 55번, 5개
+//   바둑판 361곳 평균        p = 1: 39번, 87% · p = 2: 67번, 98% · p = 3: 97번, 100%
+import { defaultLang } from 'stack-site-builder/i18n/ui';
+import DpKit from './DpKit.astro';
+
+interface Props {
+  slide?: boolean;
+}
+const { slide = false } = Astro.props;
+const id = `vs-${Math.random().toString(36).slice(2, 9)}`;
+
+const STRINGS: Record<string, Record<string, string>> = {
+  ko: {
+    title: '가까운 묶음만 뒤지기 (IVF)',
+    probe: '열어 볼 묶음',
+    all: '전부',
+    cost: '거리 계산',
+    found: '찾은 정답',
+    avg: '평균 (질문 361곳)',
+    times: '{n}번',
+    of: '{r} / {k}',
+    avgv: '{c}번 · {r}%',
+    n_all: '240개 점과 모두 거리를 잽니다. 정답은 늘 맞지만 점이 늘면 계산도 그만큼 늘어납니다.',
+    n_probe: '묶음 중심 8개와 먼저 재고, 가장 가까운 묶음 {p}개 안의 점만 비교합니다. 거리 계산 {c}번으로 가장 가까운 5개 중 {r}개를 찾았습니다.',
+    n_miss: '놓친 {m}개는 바로 옆 묶음에 있습니다.',
+    n_click: '그림을 누르면 질문을 옮깁니다.',
+    l_q: '질문',
+    l_cand: '비교한 점',
+    l_got: '찾은 5개',
+    l_miss: '놓친 정답',
+    l_ctr: '묶음 중심',
+  },
+  en: {
+    title: 'Search only the nearest buckets (IVF)',
+    probe: 'buckets to open',
+    all: 'all',
+    cost: 'distance computations',
+    found: 'true neighbors found',
+    avg: 'average (361 queries)',
+    times: '{n}',
+    of: '{r} / {k}',
+    avgv: '{c} · {r}%',
+    n_all: 'Measure the distance to all 240 points. Always exact, but the work grows with the number of points.',
+    n_probe: 'Compare with the 8 bucket centers first, then only with the points in the nearest {p} bucket(s). With {c} distance computations we found {r} of the 5 nearest.',
+    n_miss: 'The {m} we missed sit in the bucket next door.',
+    n_click: 'Click the picture to move the query.',
+    l_q: 'query',
+    l_cand: 'compared',
+    l_got: 'found 5',
+    l_miss: 'missed',
+    l_ctr: 'bucket center',
+  },
+  zh: {
+    title: '只翻最近的桶（IVF）',
+    probe: '打开的桶',
+    all: '全部',
+    cost: '距离计算',
+    found: '找到的正确答案',
+    avg: '平均（361 个查询）',
+    times: '{n} 次',
+    of: '{r} / {k}',
+    avgv: '{c} 次 · {r}%',
+    n_all: '和 240 个点全部计算距离。答案总是对的，但点越多，计算也越多。',
+    n_probe: '先和 8 个桶中心比较，只比较最近的 {p} 个桶里的点。用 {c} 次距离计算，在最近的 5 个里找到了 {r} 个。',
+    n_miss: '漏掉的 {m} 个就在旁边的桶里。',
+    n_click: '点击图片可以移动查询点。',
+    l_q: '查询',
+    l_cand: '比较过的点',
+    l_got: '找到的 5 个',
+    l_miss: '漏掉的答案',
+    l_ctr: '桶中心',
+  },
+};
+const lang = Astro.currentLocale ?? defaultLang;
+const t = STRINGS[lang] ?? STRINGS.ko;
+---
+
+<DpKit id={id} cls="aas-vector-search" title={t.title} strings={t} slide={slide} size={2.4}>
+  <Fragment slot="controls">
+    <span class="dx-lab">{t.probe}</span>
+    {['1', '2', '3'].map((p) => (
+      <button type="button" class:list={['dx-tab', p === '1' && 'is-on']} data-dx-tab="p" data-dx-val={p}>
+        {p}
+      </button>
+    ))}
+    <button type="button" class="dx-tab" data-dx-tab="p" data-dx-val="all">{t.all}</button>
+  </Fragment>
+  <div class="dx-row vs-row">
+    <svg class="vs-plot" viewBox="0 0 300 300" data-dx="plot" role="img" aria-label={t.title}></svg>
+    <div class="vs-side">
+      <dl class="dx-stats" data-dx="stats"></dl>
+      <div class="vs-legend">
+        <span><i class="vs-k is-q"></i>{t.l_q}</span>
+        <span><i class="vs-k is-cand"></i>{t.l_cand}</span>
+        <span><i class="vs-k is-got"></i>{t.l_got}</span>
+        <span><i class="vs-k is-miss"></i>{t.l_miss}</span>
+        <span><i class="vs-k is-ctr"></i>{t.l_ctr}</span>
+      </div>
+    </div>
+  </div>
+</DpKit>
+
+<script is:inline define:vars={{ id }}>
+  (() => {
+    const K = aasDp;
+    const { S, get, note, tabs } = K.root(id);
+    const svg = get('plot');
+    const N = 240;
+    const CELLS = 8;
+    const TOP = 5;
+    /* 같은 점을 매번 만들도록 LCG를 쓴다. */
+    let seed = 15;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const gauss = () => {
+      let u = 0;
+      for (let i = 0; i < 6; i++) u += rnd();
+      return (u - 3) / 3;
+    };
+    const clip = (v) => Math.min(0.98, Math.max(0.02, v));
+    const BLOBS = [[0.2, 0.25], [0.7, 0.2], [0.5, 0.55], [0.15, 0.75], [0.8, 0.7], [0.45, 0.88]];
+    const P = [];
+    for (let i = 0; i < N; i++) {
+      const b = BLOBS[i % BLOBS.length];
+      P.push([clip(b[0] + gauss() * 0.5), clip(b[1] + gauss() * 0.5)]);
+    }
+    const d2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
+    /* 색인: k-평균 10번 */
+    let C = Array.from({ length: CELLS }, (_, j) => P[j * 29].slice());
+    let lab = [];
+    for (let it = 0; it < 10; it++) {
+      lab = P.map((p) => C.reduce((b, c, j) => (d2(p, c) < d2(p, C[b]) ? j : b), 0));
+      C = C.map((c, j) => {
+        const m = P.filter((_, i) => lab[i] === j);
+        return m.length ? [m.reduce((a, p) => a + p[0], 0) / m.length, m.reduce((a, p) => a + p[1], 0) / m.length] : c;
+      });
+    }
+    function search(q, p) {
+      const truth = P.map((pt, i) => [d2(q, pt), i]).sort((a, b) => a[0] - b[0]).slice(0, TOP).map((x) => x[1]);
+      if (p === 'all') return { open: [], cand: P.map((_, i) => i), cost: N, got: truth, truth };
+      const open = C.map((c, j) => [d2(q, c), j]).sort((a, b) => a[0] - b[0]).slice(0, Number(p)).map((x) => x[1]);
+      const cand = P.map((_, i) => i).filter((i) => open.includes(lab[i]));
+      const got = cand.map((i) => [d2(q, P[i]), i]).sort((a, b) => a[0] - b[0]).slice(0, TOP).map((x) => x[1]);
+      return { open, cand, cost: CELLS + cand.length, got, truth };
+    }
+    /* 바둑판 19 × 19곳에 질문을 두고 잰 평균 */
+    const avg = {};
+    for (const p of ['1', '2', '3', 'all']) {
+      let c = 0, r = 0, n = 0;
+      for (let i = 1; i < 20; i++)
+        for (let j = 1; j < 20; j++) {
+          const o = search([i / 20, j / 20], p);
+          c += o.cost;
+          r += o.got.filter((x) => o.truth.includes(x)).length;
+          n++;
+        }
+      avg[p] = { c: Math.round(c / n), r: Math.round((r / n / TOP) * 100) };
+    }
+    const PAD = 10;
+    const sx = (v) => PAD + v * (300 - 2 * PAD);
+    const sy = (v) => 300 - PAD - v * (300 - 2 * PAD);
+    let q = [0.3, 0.25];
+    let p = '1';
+    function draw() {
+      const o = search(q, p);
+      const kids = [];
+      o.open.forEach((j) => kids.push(K.svg('line', { x1: sx(q[0]), y1: sy(q[1]), x2: sx(C[j][0]), y2: sy(C[j][1]), cls: 'vs-link' })));
+      P.forEach((pt, i) => {
+        const inCand = p === 'all' || o.open.includes(lab[i]);
+        const got = o.got.includes(i);
+        const miss = o.truth.includes(i) && !got;
+        const cls = `vs-pt${inCand ? ' is-cand' : ''}${got ? ' is-got' : ''}${miss ? ' is-miss' : ''}`;
+        kids.push(K.svg('circle', { cx: sx(pt[0]), cy: sy(pt[1]), r: got || miss ? 5 : 3, cls }));
+      });
+      if (p !== 'all')
+        C.forEach((c, j) =>
+          kids.push(K.svg('rect', { x: sx(c[0]) - 5, y: sy(c[1]) - 5, width: 10, height: 10, rx: 2, cls: `vs-ctr${o.open.includes(j) ? ' is-open' : ''}` })),
+        );
+      kids.push(K.svg('circle', { cx: sx(q[0]), cy: sy(q[1]), r: 7, cls: 'vs-q' }));
+      svg.replaceChildren(K.svg('rect', { x: 0, y: 0, width: 300, height: 300, rx: 8, cls: 'vs-bg' }), ...kids);
+      const hit = o.got.filter((x) => o.truth.includes(x)).length;
+      get('stats').replaceChildren(
+        K.el('dt', {}, S.cost), K.el('dd', {}, K.fill(S.times, { n: o.cost })),
+        K.el('dt', {}, S.found), K.el('dd', { cls: hit < TOP ? 'vs-bad' : '' }, K.fill(S.of, { r: hit, k: TOP })),
+        K.el('dt', {}, S.avg), K.el('dd', {}, K.fill(S.avgv, avg[p])),
+      );
+      const lines = [];
+      if (p === 'all') lines.push(S.n_all);
+      else {
+        lines.push(K.fill(S.n_probe, { p, c: o.cost, r: hit }));
+        if (hit < TOP) lines.push(K.fill(S.n_miss, { m: TOP - hit }));
+      }
+      lines.push(S.n_click);
+      K.lines(note, ...lines);
+    }
+    svg.addEventListener('click', (e) => {
+      const m = svg.getScreenCTM();
+      if (!m) return;
+      const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+      q = [Math.min(1, Math.max(0, (pt.x - PAD) / (300 - 2 * PAD))), Math.min(1, Math.max(0, (300 - PAD - pt.y) / (300 - 2 * PAD)))];
+      draw();
+    });
+    tabs('p', (v) => ((p = v), draw()));
+    draw();
+  })();
+</script>
+
+<style is:global>
+  .aas-vector-search .vs-plot {
+    width: 15em;
+    height: 15em;
+    cursor: crosshair;
+    flex: none;
+  }
+  .aas-vector-search .vs-bg {
+    fill: var(--aas-bg);
+    stroke: var(--dx-line);
+  }
+  .aas-vector-search .vs-pt {
+    fill: color-mix(in srgb, var(--aas-text) 15%, var(--aas-bg));
+  }
+  .aas-vector-search .vs-pt.is-cand {
+    fill: color-mix(in srgb, var(--aas-role-model) 70%, var(--aas-bg));
+  }
+  .aas-vector-search .vs-pt.is-got {
+    fill: var(--aas-role-eval);
+    stroke: var(--aas-text);
+    stroke-width: 1;
+  }
+  .aas-vector-search .vs-pt.is-miss {
+    fill: none;
+    stroke: var(--aas-role-guard);
+    stroke-width: 2;
+    stroke-dasharray: 3 2;
+  }
+  .aas-vector-search .vs-ctr {
+    fill: var(--aas-bg);
+    stroke: var(--aas-muted);
+    stroke-width: 1.5;
+  }
+  .aas-vector-search .vs-ctr.is-open {
+    fill: var(--aas-role-model);
+    stroke: var(--aas-text);
+  }
+  .aas-vector-search .vs-link {
+    stroke: var(--aas-role-model);
+    stroke-width: 1.2;
+    stroke-dasharray: 4 3;
+  }
+  .aas-vector-search .vs-q {
+    fill: var(--aas-role-focus);
+    stroke: var(--aas-text);
+    stroke-width: 1.5;
+  }
+  .aas-vector-search .vs-side {
+    display: flex;
+    flex-direction: column;
+    gap: 1em;
+  }
+  .aas-vector-search .vs-legend {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2em;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.75em;
+    color: var(--aas-muted);
+  }
+  .aas-vector-search .vs-legend span {
+    display: flex;
+    gap: 0.5em;
+    align-items: center;
+    margin: 0;
+  }
+  .aas-vector-search .vs-k {
+    display: inline-block;
+    width: 0.8em;
+    height: 0.8em;
+    box-sizing: border-box;
+    border-radius: 50%;
+  }
+  .aas-vector-search .vs-k.is-q {
+    background: var(--aas-role-focus);
+  }
+  .aas-vector-search .vs-k.is-cand {
+    background: color-mix(in srgb, var(--aas-role-model) 70%, var(--aas-bg));
+  }
+  .aas-vector-search .vs-k.is-got {
+    background: var(--aas-role-eval);
+  }
+  .aas-vector-search .vs-k.is-miss {
+    border: 2px dashed var(--aas-role-guard);
+  }
+  .aas-vector-search .vs-k.is-ctr {
+    border-radius: 2px;
+    border: 1.5px solid var(--aas-muted);
+  }
+  .aas-vector-search .vs-bad {
+    color: var(--aas-role-guard);
+  }
+</style>

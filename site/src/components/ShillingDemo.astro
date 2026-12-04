@@ -1,0 +1,236 @@
+---
+// 가짜 계정이 평점을 몰아 주면 사용자 기반 추천이 어떻게 뒤집히는지 보는 데모.
+//
+// 예제 1의 평점 행렬에 가짜 계정을 0\~3개 더한다. 가짜 계정은 A가 본 네 편(M1, M2, M4, M5)에
+// A와 똑같은 평점을 주고, 밀어 줄 영화 M6에 5점을 준다. "M3 깎기"를 켜면 경쟁 영화 M3에 1점도
+// 준다. 유사도는 피어슨, 이웃은 0보다 큰 사용자 중 k = 3명이다(실습 코드와 같다).
+// A와 평점이 똑같으니 가짜 계정의 피어슨은 1.000이고 C와 같아서 바로 이웃에 든다.
+//   0개   M3 4.464  M6 1.536  (실습 코드 출력)
+//   1개   M3 4.464  M6 2.745  (깎기: M3 3.255)
+//   2개   M3 4.000  M6 4.000  (깎기: M3 2.000) → 깎기를 켜면 M6이 1위
+import { defaultLang } from 'stack-site-builder/i18n/ui';
+import DpKit from './DpKit.astro';
+import RecMovieKey from './RecMovieKey.astro';
+import { RATINGS } from './recData';
+
+interface Props {
+  slide?: boolean;
+}
+const { slide = false } = Astro.props;
+const id = `sh-${Math.random().toString(36).slice(2, 9)}`;
+
+const STRINGS: Record<string, Record<string, string>> = {
+  ko: {
+    title: '가짜 평점으로 밀어 주기',
+    fakes: '가짜 계정',
+    nuke: 'M3 깎기',
+    sim: '피어슨',
+    fake: '가짜{i}',
+    pred: 'A의 예측',
+    rank: '추천 1위',
+    tie: '동점',
+    n0: '가짜 계정이 없으면 이웃은 C와 B이고, A에게 M3을 추천합니다.',
+    nf: '가짜 계정 {f}개는 A가 본 영화에 A와 똑같은 평점을 줍니다. 그래서 피어슨이 1.000이라 이웃에 바로 듭니다.',
+    nmove: 'M6 예측이 1.536에서 {v}로 올랐습니다.',
+    nwin: '이제 A에게 M6을 먼저 추천합니다.',
+    ntie: 'M3과 M6이 {v}로 같아졌습니다. 경쟁 영화를 깎으면 순위가 뒤집힙니다.',
+    nfull: '이웃 세 자리가 이미 C와 가짜 계정으로 찼습니다. 더 만들어도 숫자는 그대로입니다.',
+  },
+  en: {
+    title: 'Pushing a movie with fake ratings',
+    fakes: 'fake accounts',
+    nuke: 'push M3 down',
+    sim: 'Pearson',
+    fake: 'fake{i}',
+    pred: 'A’s prediction',
+    rank: 'top pick',
+    tie: 'tie',
+    n0: 'Without fakes the neighbors are C and B, and A is recommended M3.',
+    nf: 'The {f} fake account(s) copy A’s ratings on the movies A has rated. Their Pearson is 1.000, so they become neighbors at once.',
+    nmove: 'The M6 prediction rose from 1.536 to {v}.',
+    nwin: 'Now A is recommended M6 first.',
+    ntie: 'M3 and M6 are tied at {v}. Pushing the rival down flips the order.',
+    nfull: 'The three neighbor slots are already taken by C and the fakes. More fakes change nothing.',
+  },
+  zh: {
+    title: '用假评分推高一部电影',
+    fakes: '假账号',
+    nuke: '压低 M3',
+    sim: '皮尔逊',
+    fake: '假{i}',
+    pred: 'A 的预测',
+    rank: '推荐第一',
+    tie: '同分',
+    n0: '没有假账号时，邻居是 C 和 B，给 A 推荐 M3。',
+    nf: '{f} 个假账号在 A 看过的电影上打了和 A 一模一样的分。所以皮尔逊是 1.000，马上成为邻居。',
+    nmove: 'M6 的预测从 1.536 升到了 {v}。',
+    nwin: '现在先给 A 推荐 M6。',
+    ntie: 'M3 和 M6 同为 {v}。再压低竞争对手，顺序就反过来了。',
+    nfull: '三个邻居位置已经被 C 和假账号占满。再多造也不会变。',
+  },
+};
+const lang = Astro.currentLocale ?? defaultLang;
+const t = STRINGS[lang] ?? STRINGS.ko;
+---
+
+<DpKit id={id} cls="aas-shilling" title={t.title} strings={t} slide={slide} size={2.4}>
+  <Fragment slot="controls">
+    <span class="dx-lab">{t.fakes}</span>
+    {[0, 1, 2, 3].map((f) => (
+      <button type="button" class:list={['dx-tab', f === 0 && 'is-on']} data-dx-tab="f" data-dx-val={String(f)}>
+        {f}
+      </button>
+    ))}
+    <span class="dx-sep"></span>
+    <button type="button" class="dx-tab" data-dx="nuke">{t.nuke}</button>
+  </Fragment>
+  <div class="dx-row sh-row">
+    <div class="sh-grid" data-dx="grid" data-sh={JSON.stringify(RATINGS)}></div>
+    <div class="sh-side">
+      <RecMovieKey />
+      <dl class="dx-stats" data-dx="stats"></dl>
+    </div>
+  </div>
+</DpKit>
+
+<script is:inline define:vars={{ id }}>
+  (() => {
+    const K = aasDp;
+    const { S, get, note, tabs } = K.root(id);
+    const R = JSON.parse(get('grid').dataset.sh);
+    let fakes = 0;
+    let nuke = false;
+    function pearson(a, b) {
+      const c = [];
+      for (let i = 0; i < a.length; i++) if (a[i] > 0 && b[i] > 0) c.push(i);
+      if (!c.length) return 0;
+      const ma = c.reduce((s, i) => s + a[i], 0) / c.length;
+      const mb = c.reduce((s, i) => s + b[i], 0) / c.length;
+      let num = 0, da = 0, db = 0;
+      for (const i of c) {
+        num += (a[i] - ma) * (b[i] - mb);
+        da += (a[i] - ma) ** 2;
+        db += (b[i] - mb) ** 2;
+      }
+      return da === 0 || db === 0 ? 0 : num / Math.sqrt(da * db);
+    }
+    function solve() {
+      const M = R.map((r) => r.slice());
+      for (let j = 0; j < fakes; j++) M.push([5, 5, nuke ? 1 : 0, 4, 2, 5]);
+      const sim = M.map((r, v) => (v === 0 ? null : pearson(M[0], r)));
+      const nb = [];
+      while (nb.length < 3) {
+        let best = -1;
+        sim.forEach((s, v) => {
+          if (v === 0 || nb.includes(v) || s <= 0) return;
+          if (best < 0 || s > sim[best]) best = v;
+        });
+        if (best < 0) break;
+        nb.push(best);
+      }
+      const pred = (i) => {
+        let num = 0, den = 0;
+        for (const v of nb)
+          if (M[v][i] > 0) {
+            num += sim[v] * M[v][i];
+            den += sim[v];
+          }
+        return den === 0 ? null : num / den;
+      };
+      return { M, sim, nb, p3: pred(2), p6: pred(5) };
+    }
+    const name = (v) => (v < 5 ? 'ABCDE'[v] : K.fill(S.fake, { i: v - 4 }));
+    function draw() {
+      const { M, sim, nb, p3, p6 } = solve();
+      const head = [K.el('span', { cls: 'dx-cell is-head' }), ...[1, 2, 3, 4, 5, 6].map((i) => K.el('span', { cls: 'dx-cell is-head' }, `M${i}`)), K.el('span', { cls: 'dx-cell is-head' }, S.sim)];
+      const rows = M.map((r, v) => {
+        const fake = v >= 5;
+        const on = nb.includes(v);
+        return [
+          K.el('span', { cls: `sh-who${v === 0 ? ' is-a' : ''}${fake ? ' is-fake' : ''}${on ? ' is-nb' : ''}` }, name(v)),
+          ...r.map((x, i) => {
+            let cls = 'dx-cell';
+            if (v === 0 && x === 0) cls += ' is-now';
+            else if (fake && (i === 5 || (i === 2 && x > 0))) cls += ' is-path';
+            else if (on && (i === 2 || i === 5) && x > 0) cls += ' is-ref';
+            else if (fake) cls += ' sh-fake';
+            return K.el('span', { cls }, v === 0 && x === 0 ? '?' : x === 0 ? '·' : String(x));
+          }),
+          K.el('span', { cls: `dx-cell sh-sim${v === 0 ? ' is-head' : ''}${on ? ' is-done' : ''}` }, v === 0 ? '' : sim[v].toFixed(3)),
+        ];
+      });
+      get('grid').replaceChildren(...head, ...rows.flat());
+      const tie = Math.abs(p3 - p6) < 1e-9;
+      const top = tie ? S.tie : p6 > p3 ? 'M6' : 'M3';
+      get('stats').replaceChildren(
+        K.el('dt', {}, `${S.pred} M3`), K.el('dd', {}, p3.toFixed(3)),
+        K.el('dt', {}, `${S.pred} M6`), K.el('dd', { cls: fakes ? 'sh-up' : '' }, p6.toFixed(3)),
+        K.el('dt', {}, S.rank), K.el('dd', { cls: top === 'M6' ? 'sh-up' : '' }, top),
+      );
+      if (!fakes) return K.lines(note, S.n0);
+      const lines = [K.fill(S.nf, { f: fakes }), K.fill(S.nmove, { v: p6.toFixed(3) })];
+      if (tie) lines.push(K.fill(S.ntie, { v: p6.toFixed(3) }));
+      else if (p6 > p3) lines.push(S.nwin);
+      if (fakes >= 3) lines.push(S.nfull);
+      K.lines(note, ...lines);
+    }
+    tabs('f', (v) => {
+      fakes = Number(v);
+      draw();
+    });
+    get('nuke').addEventListener('click', () => {
+      nuke = !nuke;
+      get('nuke').classList.toggle('is-on', nuke);
+      draw();
+    });
+    draw();
+  })();
+</script>
+
+<style is:global>
+  .aas-shilling .sh-row {
+    align-items: flex-start;
+  }
+  .aas-shilling .sh-grid {
+    display: grid;
+    grid-template-columns: auto repeat(6, auto) auto;
+    gap: 0.2em 0.25em;
+    align-items: center;
+  }
+  .aas-shilling .sh-grid .dx-cell {
+    min-width: 2.1em;
+    height: 1.6em;
+  }
+  .aas-shilling .sh-sim {
+    min-width: 4em !important;
+    font-size: 0.8em;
+  }
+  .aas-shilling .sh-who {
+    padding-right: 0.3em;
+    font-size: 0.8em;
+    font-weight: 700;
+    color: var(--aas-muted);
+    white-space: nowrap;
+  }
+  .aas-shilling .sh-who.is-a {
+    color: var(--aas-role-focus);
+  }
+  .aas-shilling .sh-who.is-nb {
+    color: var(--aas-role-eval);
+  }
+  .aas-shilling .sh-who.is-fake {
+    color: var(--aas-role-guard);
+  }
+  .aas-shilling .sh-fake {
+    border-style: dashed;
+    border-color: color-mix(in srgb, var(--aas-role-guard) 60%, var(--aas-bg));
+  }
+  .aas-shilling .sh-side {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7em;
+  }
+  .aas-shilling .sh-up {
+    color: var(--aas-role-guard);
+  }
+</style>

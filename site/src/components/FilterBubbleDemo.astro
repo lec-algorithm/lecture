@@ -1,0 +1,339 @@
+---
+// 콘텐츠 기반 추천을 여러 주 되풀이하면 비슷한 것만 보게 되는지 보는 데모.
+//
+// A가 처음 본 네 편은 예제 2와 같다(프로필 (5, 1, 1, 1)). 매주 아직 안 본 영화 중 프로필과의
+// 코사인이 가장 높은 한 편을 추천하고, A가 그 영화에 줄 평점(카드 아래 숨은 값)을 받아
+// 프로필을 다시 만든다. 평점은 미리 정해 둔 A의 진짜 취향이다. A는 드라마도 좋아하지만
+// 처음 네 편에는 그것이 거의 드러나지 않는다.
+//   비슷한 것만        미션 임파서블 4, 아바타 5, 듄 4, 데드풀과 울버린 3, 베테랑 2 4, 하얼빈 5
+//                      → 여섯 편 모두 액션이 들어 있다. 평균 4.17
+//   두 번에 한 번 탐색  짝수 주에는 점수가 가장 낮은(가장 낯선) 영화를 고른다.
+//                      미션 임파서블 4, 주토피아 2 3, 아바타 5, 왕과 사는 남자 5, 듄 4, 위키드 2
+//                      → 평균 3.83, 드라마만 있는 영화에서 5점을 찾는다.
+import { defaultLang } from 'stack-site-builder/i18n/ui';
+import DpKit from './DpKit.astro';
+import { GENRE_NAMES } from './recData';
+
+interface Props {
+  slide?: boolean;
+}
+const { slide = false } = Astro.props;
+const id = `fb-${Math.random().toString(36).slice(2, 9)}`;
+
+const TITLES: Record<string, string[]> = {
+  ko: ['범죄도시 4', 'F1 더 무비', '스파이더맨: 브랜드 뉴 데이', '인사이드 아웃 2', '아바타: 불과 재', '듄: 파트 2', '미션 임파서블: 파이널 레코닝', '베테랑 2', '데드풀과 울버린', '미키 17', '왕과 사는 남자', '하얼빈', '위키드', '주토피아 2'],
+  en: ['The Roundup: Punishment', 'F1 The Movie', 'Spider-Man: Brand New Day', 'Inside Out 2', 'Avatar: Fire and Ash', 'Dune: Part Two', 'Mission: Impossible – The Final Reckoning', 'I, the Executioner', 'Deadpool & Wolverine', 'Mickey 17', "The King's Warden", 'Harbin', 'Wicked', 'Zootopia 2'],
+  zh: ['犯罪都市4', 'F1：狂飙飞车', '蜘蛛侠：崭新之日', '头脑特工队2', '阿凡达：火与烬', '沙丘2', '碟中谍8：最终清算', '老手2', '死侍与金刚狼', '米奇17号', '与王同住的男人', '哈尔滨', '魔法坏女巫', '疯狂动物城2'],
+};
+/* 장르(액션, 코미디, 드라마, SF), A의 진짜 평점, 처음부터 본 영화인지 */
+const MOVIES = [
+  [[1, 1, 0, 0], 5, 1],
+  [[1, 0, 1, 0], 5, 1],
+  [[1, 0, 0, 1], 4, 1],
+  [[0, 1, 1, 0], 2, 1],
+  [[1, 0, 0, 1], 5, 0],
+  [[1, 0, 0, 1], 4, 0],
+  [[1, 0, 0, 0], 4, 0],
+  [[1, 1, 0, 0], 4, 0],
+  [[1, 1, 0, 1], 3, 0],
+  [[0, 1, 0, 1], 3, 0],
+  [[0, 0, 1, 0], 5, 0],
+  [[1, 0, 1, 0], 5, 0],
+  [[0, 1, 1, 0], 2, 0],
+  [[0, 1, 0, 0], 3, 0],
+];
+const STRINGS: Record<string, Record<string, string>> = {
+  ko: {
+    title: '비슷한 것만 보다 보면',
+    greedy: '비슷한 것만',
+    explore: '두 번에 한 번 낯선 영화',
+    profile: 'A의 프로필',
+    week: '{w}주차',
+    avg: '추천작 평균 평점',
+    drama: '드라마만 있는 영화',
+    pieces: '{n}편',
+    hidden: '?',
+    start: 'A가 처음 본 네 편으로 만든 프로필은 ({p})입니다. 매주 점수가 가장 높은 한 편을 추천하고, A가 남긴 평점으로 프로필을 다시 만듭니다.',
+    hint: '점선 카드의 물음표는 A가 보면 줄 평점입니다. 시스템은 그 값을 모릅니다.',
+    pick: '{w}주차: 점수 {s}(으로/로) 가장 높은 「{x}」(을/를) 추천했고, A는 {r}점을 줬습니다.',
+    pickx: '{w}주차: 탐색 차례라 점수 {s}(으로/로) 가장 낮은 「{x}」(을/를) 골랐고, A는 {r}점을 줬습니다.',
+    prof: '프로필은 ({p})가 됐습니다.',
+    end_g: '추천한 {n}편 모두 액션이 들어 있습니다. 평균은 {a}점이지만 드라마만 있는 영화는 한 편도 보여 주지 않았습니다.',
+    end_x: '평균은 {a}점으로 조금 내려갔지만, 비슷한 것만으로는 닿지 못한 드라마 「{x}」에서 5점을 찾았습니다.',
+  },
+  en: {
+    title: 'Only ever more of the same',
+    greedy: 'similar only',
+    explore: 'something unfamiliar every other week',
+    profile: 'A’s profile',
+    week: 'week {w}',
+    avg: 'average rating of picks',
+    drama: 'drama-only movies',
+    pieces: '{n}',
+    hidden: '?',
+    start: 'The profile from A’s first four movies is ({p}). Each week we recommend the top-scoring movie and rebuild the profile from A’s rating.',
+    hint: 'The question mark on a dashed card is the rating A would give. The system does not know it.',
+    pick: 'Week {w}: recommended the top-scoring {x} ({s}); A gave it {r}.',
+    pickx: 'Week {w}: an exploration week, so we picked the lowest-scoring {x} ({s}); A gave it {r}.',
+    prof: 'The profile is now ({p}).',
+    end_g: 'All {n} picks contain action. The average is {a}, but not a single drama-only movie was shown.',
+    end_x: 'The average dropped a little to {a}, but we found a 5 in the drama {x}, which similarity alone never reached.',
+  },
+  zh: {
+    title: '只看相似的会怎样',
+    greedy: '只推相似的',
+    explore: '每两周一次陌生电影',
+    profile: 'A 的画像',
+    week: '第 {w} 周',
+    avg: '推荐作品平均分',
+    drama: '纯剧情片',
+    pieces: '{n} 部',
+    hidden: '?',
+    start: '用 A 最先看的四部电影得到的画像是 ({p})。每周推荐得分最高的一部，再用 A 打的分重建画像。',
+    hint: '虚线卡片上的问号是 A 看了会打的分。系统并不知道。',
+    pick: '第 {w} 周：推荐得分最高的《{x}》（{s}），A 打了 {r} 分。',
+    pickx: '第 {w} 周：轮到探索，选了得分最低的《{x}》（{s}），A 打了 {r} 分。',
+    prof: '画像变成 ({p})。',
+    end_g: '推荐的 {n} 部都带动作。平均 {a} 分，但一部纯剧情片也没推荐过。',
+    end_x: '平均分略降到 {a}，但找到了只靠相似永远到不了的剧情片《{x}》，打了 5 分。',
+  },
+};
+const lang = Astro.currentLocale ?? defaultLang;
+const t = STRINGS[lang] ?? STRINGS.ko;
+const data = { titles: TITLES[lang] ?? TITLES.ko, movies: MOVIES, genres: GENRE_NAMES[lang] ?? GENRE_NAMES.ko, weeks: 6 };
+---
+
+<DpKit id={id} cls="aas-filter-bubble" title={t.title} strings={t} slide={slide} steps size={2.3}>
+  <Fragment slot="controls">
+    <button type="button" class="dx-tab is-on" data-dx-tab="mode" data-dx-val="greedy">{t.greedy}</button>
+    <button type="button" class="dx-tab" data-dx-tab="mode" data-dx-val="explore">{t.explore}</button>
+    <span class="dx-sep"></span>
+  </Fragment>
+  <div class="dx-row fb-row">
+    <div class="fb-cards" data-dx="cards" data-fb={JSON.stringify(data)}></div>
+    <div class="fb-side">
+      <div class="dx-lab">{t.profile}</div>
+      <div class="fb-prof" data-dx="prof"></div>
+      <dl class="dx-stats" data-dx="stats"></dl>
+    </div>
+  </div>
+</DpKit>
+
+<script is:inline define:vars={{ id }}>
+  (() => {
+    const K = aasDp;
+    const { root, S, get, note, tabs } = K.root(id);
+    const D = JSON.parse(get('cards').dataset.fb);
+    const N = D.movies.length;
+    let mode = 'greedy';
+    const cosine = (a, b) => {
+      let d = 0, x = 0, y = 0;
+      for (let i = 0; i < a.length; i++) {
+        d += a[i] * b[i];
+        x += a[i] * a[i];
+        y += b[i] * b[i];
+      }
+      return x === 0 || y === 0 ? 0 : d / Math.sqrt(x * y);
+    };
+    const profileOf = (rated) => {
+      const p = [0, 0, 0, 0];
+      D.movies.forEach(([f], i) => {
+        if (rated[i]) f.forEach((x, j) => (p[j] += (rated[i] - 3) * x));
+      });
+      return p;
+    };
+    /* 주마다의 상태를 미리 모두 계산한다. 걸음 w는 w주가 지난 뒤다. */
+    let hist;
+    function simulate() {
+      const rated = D.movies.map(([, r, seen]) => (seen ? r : 0));
+      hist = [{ rated: rated.slice(), prof: profileOf(rated), pick: null }];
+      for (let w = 1; w <= D.weeks; w++) {
+        const prof = profileOf(rated);
+        const cand = D.movies
+          .map(([f], i) => ({ i, s: cosine(prof, f) }))
+          .filter((c) => !rated[c.i])
+          .sort((a, b) => b.s - a.s || a.i - b.i);
+        const explore = mode === 'explore' && w % 2 === 0;
+        const pick = explore ? cand[cand.length - 1] : cand[0];
+        rated[pick.i] = D.movies[pick.i][1];
+        hist.push({ rated: rated.slice(), prof: profileOf(rated), pick: { ...pick, explore }, scores: Object.fromEntries(cand.map((c) => [c.i, c.s])) });
+      }
+    }
+    const tup = (p) => p.join(', ');
+    const dramaOnly = (i) => D.movies[i][0].join('') === '0010';
+    function draw(w) {
+      const h = hist[w];
+      const next = w < D.weeks ? hist[w + 1] : null;
+      const picks = hist.slice(1, w + 1).map((x) => x.pick.i);
+      const cards = D.movies.map(([f, r, seen], i) => {
+        const mine = seen === 1;
+        const picked = picks.includes(i);
+        const now = h.pick && h.pick.i === i;
+        const score = next && next.scores[i] !== undefined ? next.scores[i] : null;
+        const cls = ['fb-card', mine && 'is-mine', picked && 'is-picked', now && 'is-now', !mine && !picked && 'is-unseen']
+          .filter(Boolean)
+          .join(' ');
+        return K.el(
+          'div',
+          { cls },
+          K.el('span', { cls: 'fb-name' }, D.titles[i]),
+          K.el('span', { cls: 'fb-genres' }, f.map((x, j) => (x ? K.el('i', {}, D.genres[j]) : null))),
+          K.el(
+            'span',
+            { cls: 'fb-meta' },
+            picked ? K.el('em', {}, K.fill(S.week, { w: picks.indexOf(i) + 1 })) : null,
+            mine || picked ? K.el('b', {}, `★${r}`) : K.el('b', { cls: 'fb-q' }, S.hidden),
+            score !== null ? K.el('small', { cls: 'dx-mono' }, score.toFixed(3)) : null,
+          ),
+        );
+      });
+      get('cards').replaceChildren(...cards);
+      const max = 10;
+      get('prof').replaceChildren(
+        ...h.prof.map((v, j) =>
+          K.el(
+            'div',
+            { cls: 'fb-bar' },
+            K.el('span', {}, D.genres[j]),
+            K.el('span', { cls: 'fb-track' }, K.el('i', { style: `width:${(Math.max(0, v) / max) * 100}%` })),
+            K.el('b', { cls: 'dx-mono' }, String(v)),
+          ),
+        ),
+      );
+      const rs = picks.map((i) => D.movies[i][1]);
+      const avg = rs.length ? (rs.reduce((a, b) => a + b, 0) / rs.length).toFixed(2) : '-';
+      get('stats').replaceChildren(
+        K.el('dt', {}, S.avg),
+        K.el('dd', {}, avg),
+        K.el('dt', {}, S.drama),
+        K.el('dd', {}, K.fill(S.pieces, { n: picks.filter(dramaOnly).length })),
+      );
+      if (w === 0) return K.lines(note, K.fill(S.start, { p: tup(h.prof) }), S.hint);
+      const p = h.pick;
+      const lines = [K.fill(p.explore ? S.pickx : S.pick, { w, x: D.titles[p.i], s: p.s.toFixed(3), r: D.movies[p.i][1] }), K.fill(S.prof, { p: tup(h.prof) })];
+      if (w === D.weeks) {
+        const found = picks.find((i) => dramaOnly(i) && D.movies[i][1] === 5);
+        lines.splice(1, 1, found !== undefined ? K.fill(S.end_x, { a: avg, x: D.titles[found] }) : K.fill(S.end_g, { n: picks.length, a: avg }));
+      }
+      K.lines(note, ...lines);
+    }
+    simulate();
+    const st = K.stepper(root, { count: () => D.weeks, draw, ms: 1300 });
+    tabs('mode', (v) => {
+      mode = v;
+      simulate();
+      st.reset();
+    });
+    st.go(0);
+  })();
+</script>
+
+<style is:global>
+  .aas-filter-bubble .fb-row {
+    align-items: flex-start;
+  }
+  .aas-filter-bubble .fb-cards {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.25em 0.5em;
+  }
+  .aas-filter-bubble .fb-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 0.5em;
+    align-items: center;
+    padding: 0.12em 0.5em;
+    font-size: 0.78em;
+    border: 1.5px solid var(--dx-line);
+    border-radius: 0.4em;
+    background: var(--aas-bg);
+  }
+  .aas-filter-bubble .fb-card.is-unseen {
+    border-style: dashed;
+  }
+  .aas-filter-bubble .fb-card.is-mine {
+    background: var(--dx-soft);
+  }
+  .aas-filter-bubble .fb-card.is-picked {
+    border-color: var(--aas-role-eval);
+    background: color-mix(in srgb, var(--aas-role-eval) 14%, var(--aas-bg));
+  }
+  .aas-filter-bubble .fb-card.is-now {
+    border-color: var(--aas-role-focus);
+    background: color-mix(in srgb, var(--aas-role-focus) 22%, var(--aas-bg));
+  }
+  .aas-filter-bubble .fb-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+  .aas-filter-bubble .fb-genres {
+    display: flex;
+    gap: 0.2em;
+  }
+  .aas-filter-bubble .fb-genres i {
+    padding: 0 0.3em;
+    font-size: 0.78em;
+    font-style: normal;
+    border-radius: 0.3em;
+    background: color-mix(in srgb, var(--aas-role-model) 16%, var(--aas-bg));
+    color: var(--aas-text);
+    white-space: nowrap;
+  }
+  .aas-filter-bubble .fb-meta {
+    display: flex;
+    gap: 0.4em;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 5.5em;
+    white-space: nowrap;
+  }
+  .aas-filter-bubble .fb-meta em {
+    font-size: 0.8em;
+    font-style: normal;
+    color: var(--aas-role-eval);
+  }
+  .aas-filter-bubble .fb-meta small {
+    font-size: 0.85em;
+    color: var(--aas-muted);
+  }
+  .aas-filter-bubble .fb-q {
+    color: var(--aas-muted);
+  }
+  .aas-filter-bubble .fb-side {
+    flex: 0 0 12em;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4em;
+  }
+  .aas-filter-bubble .fb-prof {
+    display: grid;
+    gap: 0.25em;
+  }
+  .aas-filter-bubble .fb-bar {
+    display: grid;
+    grid-template-columns: 4.2em 1fr 1.8em;
+    gap: 0.4em;
+    align-items: center;
+    font-size: 0.8em;
+    white-space: nowrap;
+  }
+  .aas-filter-bubble .fb-bar b {
+    text-align: right;
+  }
+  .aas-filter-bubble .fb-track {
+    height: 0.8em;
+    border-radius: 0.3em;
+    background: var(--dx-soft);
+    border: 1px solid var(--dx-line);
+    overflow: hidden;
+  }
+  .aas-filter-bubble .fb-track i {
+    display: block;
+    height: 100%;
+    background: var(--aas-role-model);
+    transition: width 0.3s;
+  }
+</style>
